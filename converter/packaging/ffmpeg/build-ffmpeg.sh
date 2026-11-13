@@ -25,12 +25,14 @@ unset PKG_CONFIG_PATH CPATH LIBRARY_PATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAG
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" LC_ALL=C
 
 extra=()
+exe=
 case "$(uname -s)" in
   Linux) extra+=(--enable-pthreads);;
   MINGW*|MSYS*)
     [[ "${MSYSTEM:-}" == UCRT64 ]] || { echo 'run this in MSYS2 UCRT64' >&2; exit 1; }
     # self-contained ffmpeg.exe: no libgcc / libwinpthread DLLs
-    extra+=(--enable-w32threads --extra-ldflags=-static --extra-ldexeflags=-static);;
+    extra+=(--enable-w32threads --extra-ldflags=-static --extra-ldexeflags=-static)
+    exe=.exe;;   # the make target carries the suffix on Windows
   *) echo "unsupported system: $(uname -s)" >&2; exit 1;;
 esac
 
@@ -58,7 +60,7 @@ conf=("$ffsrc/configure" --prefix="$prefix" --pkg-config-flags=--static
   --enable-libdav1d --extra-version=gbavideo "${extra[@]}")
 printf '%q ' "${conf[@]}" > "$out/logs/configure-command.txt"
 "${conf[@]}" > "$out/logs/configure.log" 2>&1 || { tail -40 "$out/logs/configure.log"; tail -40 ffbuild/config.log; exit 1; }
-make -j"$jobs" ffmpeg > "$out/logs/make.log" 2>&1 || { tail -60 "$out/logs/make.log"; exit 1; }
+make -j"$jobs" "ffmpeg$exe" > "$out/logs/make.log" 2>&1 || { tail -60 "$out/logs/make.log"; exit 1; }
 if [[ -f ffmpeg.exe ]]; then
   strip ffmpeg.exe; cp ffmpeg.exe "$out/ffmpeg.exe"
   objdump -p "$out/ffmpeg.exe" | grep 'DLL Name' > "$out/logs/dependencies.txt" || true

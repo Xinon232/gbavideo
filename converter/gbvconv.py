@@ -1279,12 +1279,28 @@ def _pool(workers):
 
 
 def _stop_pool(ex):
+    """Cancel pending work and end every encoder process. The pool's manager
+    thread may still start a worker just after shutdown, and shutdown itself
+    can clear the pool's own list before the workers have ended, so the
+    workers are collected before and after shutdown and waited for until none
+    is alive (up to 5 s), then killed."""
+    procs = set((getattr(ex, '_processes', None) or {}).values())
     ex.shutdown(wait=False, cancel_futures=True)
-    for pr in list((getattr(ex, '_processes', None) or {}).values()):
-        try:
-            pr.terminate()
-        except Exception:
-            pass
+    deadline = time.monotonic() + 5
+    while True:
+        procs |= set((getattr(ex, '_processes', None) or {}).values())
+        alive = [pr for pr in procs if pr.is_alive()]
+        if not alive:
+            return
+        for pr in alive:
+            try:
+                pr.terminate() if time.monotonic() < deadline else pr.kill()
+            except Exception:
+                pass
+        for pr in alive:
+            pr.join(0.1)
+        if time.monotonic() > deadline + 1:
+            return
 
 
 def convert(a, progress=None, cancel=None):
