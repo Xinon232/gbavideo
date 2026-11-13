@@ -1,0 +1,67 @@
+# gbavideo 1.0
+
+The first release: a video player for the Game Boy Advance and the PC
+converter for its videos.
+
+## Files
+
+| File | What |
+|---|---|
+| `gbavideo.gba` | The ROM (SuperCard SD, EZ-Flash Omega / Omega DE, EverDrive GBA) |
+| `gbvideo-converter-1.0-windows-x64.zip` | The converter for Windows 10 / 11 (64-bit) |
+| `gbvideo-converter-1.0-linux-x86_64.tar.gz` | The converter for Linux x86-64 (glibc 2.35 or newer) |
+| `ffmpeg-9.0.2-dav1d-1.5.4-source.tar.gz` | The source of the FFmpeg in the converter packages (also inside them) |
+| `gbavideo-full-controls.pdf` | The instruction manual |
+
+## The player
+
+- Streams `.gbvideo` files from `/gbavideo` on the SD card (FAT32 and
+  exFAT, cards up to 2 TiB, files over 4 GiB): 240x160, 240x136 or
+  240x100 pictures at 15, 20 or 30 fps (20 recommended), mono IMA ADPCM or
+  PCM sound.
+- File list with folders, long names scrolling, bookmark times; bookmarks
+  with START, *Play from save* / *Play from beginning*.
+- Seeking by a step of 1 s to 30 min (holding repeats), pause, Volume Boost
+  up to +9 dB, the sound kept going when the card is slow for a moment.
+- The SELECT menu: back to the list with or without a bookmark, the angle
+  (normal, 90° right, 90° left, upside down), subtitles, the seek step.
+- `.srt` subtitles read from the card as they are: UTF-8, UTF-16,
+  Windows-1252 / 1250 / 1251; tags left out; broken files read as well as
+  they can be; up to 3200 cues. Linked by name or imported from anywhere on
+  the card; on / off and timing per video; three sizes, top or bottom,
+  border, bars or half-transparent bars; turned with the angle; in the
+  black bar of widescreen videos.
+- Lock with the screen off (sound only) or on; sleep in the list, in the
+  menus and when locked while paused; START held 1 s wakes or unlocks.
+- Settings: Lock, subtitle size / position / style, Seek step, Frame rate
+  (Full / Half / Auto), Widescreen videos (Original / Zoom), Volume Boost,
+  About. Settings, bookmarks and subtitle links are saved in two copies
+  (power-cut safe).
+
+## The converter
+
+- Windows and Linux; a window and a command line (`gbvconv`) that make the
+  same file.
+- The window: a queue of videos, the source and the GBA screen side by side
+  with a timeline, trimming, an encoded preview, every setting, the size
+  estimate, batch conversion with progress, time left and cancel; the
+  `.srt` with the video's name copied along.
+- Reads anything FFmpeg reads. The packages bundle FFmpeg 9.0.2 with dav1d
+  1.5.4 (AV1), built from source as an LGPL build; its source is in the
+  package (`LICENSES/FFmpeg-source/`) and on the release page.
+
+## Known limits
+
+- Tested on emulator models of the three carts; reports from real hardware
+  are welcome.
+- Subtitles: Latin, Greek and Cyrillic; Chinese, Japanese and Korean are not
+  drawn, Arabic and Hebrew without joining or right-to-left order.
+- The converter's programs are not signed (Windows SmartScreen warns once).
+
+## Licence
+
+GPL-3.0-or-later, © 2026 Halim Jarrar, no warranty. Source:
+github.com/Xinon232/gbavideo. Credits: Ausar's GBA Video Player (GPL-3.0),
+GBA Video Studio (GPL-3.0), SuperFW (GPL-3.0-or-later), krikzz's EverDrive
+code (MIT), gbaSD, FatFs, UNSCII and GNU Unifont fonts, FFmpeg (LGPL) and
+Qt (LGPL) in the converter; see NOTICES.md.

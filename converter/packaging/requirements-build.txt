@@ -1,0 +1,9 @@
+# Halim Jarrar, 2026. GPL-3.0-or-later.
+# The exact versions the packages are built and tested with (converter/build.py).
+numpy==2.5.4
+PySide6-Essentials==6.12.0
+shiboken6==6.12.0
+meson==1.12.1
+ninja==1.13.2
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10

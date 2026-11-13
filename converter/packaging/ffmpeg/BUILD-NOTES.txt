@@ -1,0 +1,68 @@
+The FFmpeg in the GBA Video Converter: source and how to build it
+==================================================================
+
+The packaged converter (gbvideo-converter, gbvconv) runs the program
+_internal/ffmpeg/ffmpeg(.exe) to read videos. It is FFmpeg built for
+gbavideo from the sources in this archive, unchanged (no patches):
+
+  ffmpeg-9.0.2/   FFmpeg 9.0.2, git tag n9.0.2, commit
+                  946fcce07b6dcd0331c8cc609192aeff5e1924f8
+                  (git.ffmpeg.org/ffmpeg.git, github.com/FFmpeg/FFmpeg)
+  dav1d-1.5.4/    dav1d 1.5.4 (AV1 decoder), git tag 1.5.4, commit
+                  54706fc6bc0cdecab7e9593974a4039cc038fca7
+                  (code.videolan.org/videolan/dav1d, github.com/videolan/dav1d)
+  recipe/         the build script and its notes (this file)
+
+Licence: FFmpeg is configured without --enable-gpl, --enable-version3 and
+--enable-nonfree, so the program is under the GNU Lesser General Public
+License version 2.1 or later (ffmpeg-9.0.2/COPYING.LGPLv2.1, LICENSE.md;
+"ffmpeg -L" says the same). dav1d is BSD-2-Clause (dav1d-1.5.4/COPYING).
+Nothing else is built in: configure runs with --disable-autodetect, so no
+library of the build machine is picked up (no x264, x265 or other GPL
+libraries). On Linux the program uses only the C library of the system; on
+Windows only Windows' own DLLs (the MinGW runtime is linked statically:
+its licences are in MSYS2's mingw-w64 packages).
+
+What is built: the ffmpeg program only (no ffplay, ffprobe, shared
+libraries or documentation); every native decoder, demuxer, parser,
+bitstream filter and filter; AV1 through dav1d; no network protocols or
+capture devices (lavfi for test pictures); the encoders mpeg4, aac, PCM,
+rawvideo and ffv1 (for tests). The exact configure line is in
+BUILD-INFO.json of the package (ffmpeg.configure) and in
+LICENSES/FFmpeg-version-and-licence.txt.
+
+Building it
+-----------
+
+Linux x86-64: gcc, make, nasm, pkg-config, Python 3.10 or newer, meson
+and ninja (pip install meson ninja). The packages are built on Ubuntu
+22.04.
+
+Windows x64: MSYS2 (www.msys2.org) with the UCRT64 packages
+  pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm \
+    mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja \
+    mingw-w64-ucrt-x86_64-pkgconf
+and a normal Windows Python 3.10 or newer; set FFMPEG_BASH to MSYS2's
+bash, e.g. set FFMPEG_BASH=C:\msys64\usr\bin\bash.exe
+
+Unpack this archive into a folder without spaces in its path, then from the
+unpacked folder (the one holding ffmpeg-9.0.2/, dav1d-1.5.4/ and recipe/):
+
+  python recipe/build_ffmpeg.py --sources . --out build
+
+This needs no network. build/ffmpeg(.exe) is the program; the checks it
+runs (LGPL configuration, the decoders and filters the converter needs, a
+test conversion, no foreign libraries) are in build/ffmpeg-build.json.
+Without --sources the script clones both repositories at the tags above
+and refuses any other commit (this is how the package is built:
+converter/build.py in the gbavideo source, github.com/Xinon232/gbavideo).
+
+To use a changed or another FFmpeg with the converter, replace
+_internal/ffmpeg/ffmpeg(.exe) in the unpacked package with your build, or
+set the environment variable GBV_FFMPEG to its path. The converter only
+runs it as a separate program (it does not link it), reading pictures and
+sound through pipes and temporary files.
+
+The program is built with the compiler of the system (gcc), so the bytes
+of a rebuild may differ from the shipped program (other compiler or tool
+versions, paths); the sources and the configuration are the same.

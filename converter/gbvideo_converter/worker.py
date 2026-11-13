@@ -1,0 +1,118 @@
+# Halim Jarrar, 2026. GPL-3.0-or-later.
+"""Background work of the converter window: the conversions (one after the
+other, through gbvconv.convert, which runs the encoder in processes of its
+own) and the preview pictures (the newest request wins)."""
+import threading
+import time
+import traceback
+
+from PySide6.QtCore import QObject, QThread, Signal
+
+from . import core
+import gbvconv
+
+
+class ConvertThread(QThread):
+    """Converts the queued jobs [(job id, gbvconv options, copy .srt)] in turn."""
+    job_started = Signal(int)
+    progress = Signal(int, int, object, float)        # job, frames done, frames expected (or None), seconds
+    job_done = Signal(int, dict)
+    job_failed = Signal(int, str)
+    job_cancelled = Signal(int)
+
+    def __init__(self, jobs, parent=None):
+        super().__init__(parent)
+        self.jobs = list(jobs)
+        self._cancel = threading.Event()
+
+    def cancel(self):
+        self._cancel.set()
+
+    def cancelled(self):
+        return self._cancel.is_set()
+
+    def run(self):
+        for job_id, argv, copy_srt in self.jobs:
+            if self._cancel.is_set():
+                self.job_cancelled.emit(job_id)
+                continue
+            self.job_started.emit(job_id)
+            last = [0.0]
+
+            def prog(p, job_id=job_id):
+                now = time.monotonic()
+                if now - last[0] >= 0.1 or (p['expected'] and p['frames'] >= p['expected']):
+                    last[0] = now
+                    self.progress.emit(job_id, p['frames'], p['expected'], p['seconds'])
+            try:
+                a = gbvconv.parse_options(argv)
+                summary = gbvconv.convert(a, progress=prog, cancel=self._cancel.is_set)
+                if copy_srt:
+                    try:
+                        summary['srt'] = core.copy_srt(a.input, a.output)
+                    except OSError as e:
+                        summary.setdefault('warnings', []).append(f'the subtitles were not copied: {e}')
+                self.job_done.emit(job_id, summary)
+            except gbvconv.Cancelled:
+                self.job_cancelled.emit(job_id)
+            except gbvconv.ConvertError as e:
+                self.job_failed.emit(job_id, str(e))
+            except SystemExit as e:              # argparse
+                self.job_failed.emit(job_id, f'bad options ({e})')
+            except Exception as e:               # a bug: say what it was
+                traceback.print_exc()
+                self.job_failed.emit(job_id, f'{type(e).__name__}: {e}')
+
+
+class PreviewWorker(QObject):
+    """Makes preview pictures in a thread of its own; request() replaces any
+    request not started yet. ready(request, source, gba screen, encoded or
+    None) comes back in the window's thread."""
+    ready = Signal(object, object, object, object)
+    failed = Signal(object, str)
+
+    def __init__(self):
+        super().__init__()
+        self._cv = threading.Condition()
+        self._pending = None
+        self._busy = False
+        self._stop = False
+        self._thread = threading.Thread(target=self._loop, name='preview', daemon=True)
+        self._thread.start()
+
+    def request(self, req):
+        """req: dict(path, t, info, settings, source (bool), encoded (bool), cached source picture or None)."""
+        with self._cv:
+            self._pending = req
+            self._cv.notify()
+
+    def idle(self):
+        with self._cv:
+            return self._pending is None and not self._busy
+
+    def stop(self):
+        """Ends the thread (waits for a picture being made), so that this
+        object is released in the window's thread."""
+        with self._cv:
+            self._stop = True
+            self._cv.notify()
+        self._thread.join(30)
+
+    def _loop(self):
+        while True:
+            with self._cv:
+                while self._pending is None and not self._stop:
+                    self._cv.wait()
+                if self._stop:
+                    return
+                req, self._pending = self._pending, None
+                self._busy = True
+            try:
+                src, pic = core.grab(req['path'], req['t'], req['info'], req['settings'], want_source=req['source'])
+                enc = core.encoded_picture(pic, req['settings']) if (req['encoded'] and pic is not None) else None
+                self.ready.emit(req, src, pic, enc)
+            except Exception as e:
+                self.failed.emit(req, str(e))
+            finally:
+                with self._cv:
+                    self._busy = False

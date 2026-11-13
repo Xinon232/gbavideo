@@ -1,0 +1,7 @@
+# Halim Jarrar, 2026. GPL-3.0-or-later.
+# Running the converter from source (python3 -m pip install -r converter/requirements.txt).
+# gbvconv.py alone needs only numpy and ffmpeg; the window needs PySide6.
+# imageio-ffmpeg brings an ffmpeg program (GPL build) when the system has none.
+numpy>=1.24
+PySide6-Essentials>=6.5
+imageio-ffmpeg>=0.5

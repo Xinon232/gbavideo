@@ -1,0 +1,54 @@
+GBA Video Converter: what is bundled, its licence, where its source is
+=======================================================================
+
+The converter itself (gbvideo-converter, gbvconv) is gbavideo's, by Halim
+Jarrar, GPL-3.0-or-later (LICENSE.txt). Its source is the gbavideo
+repository (github.com/Xinon232/gbavideo), folder converter/; the exact
+commit is in BUILD-INFO.json. It contains code and ideas from other
+projects, credited in NOTICES.md: the video codec of Ausar's GBA Video
+Player (GPL-3.0, used with permission) and the window, preview and trimming
+of GBA Video Studio by CompuMaxx (GPL-3.0,
+github.com/CompuMaxx/gba-video-studio). No ROM-building part of GBA Video
+Studio is used.
+
+FFmpeg {ffmpeg-version} with dav1d {dav1d-version}
+  The program _internal/ffmpeg/ffmpeg reads the videos. It runs as a
+  separate program; the converter does not link it. It is built for
+  gbavideo from the unchanged sources of FFmpeg {ffmpeg-version} and dav1d
+  {dav1d-version} (the AV1 decoder) as an LGPL build: no GPL, version 3 or
+  non-free parts and no other libraries. FFmpeg: GNU Lesser General Public
+  License version 2.1 or later (LICENSES/FFmpeg/); dav1d: BSD-2-Clause
+  (LICENSES/dav1d/). Its version and configuration are in
+  LICENSES/FFmpeg-version-and-licence.txt.
+  Source: LICENSES/FFmpeg-source/{ffmpeg-source} holds the complete
+  corresponding source (both source trees and the build recipe); its
+  BUILD-NOTES.txt says how to build it and how to use another FFmpeg with
+  the converter (replace _internal/ffmpeg/ffmpeg or set GBV_FFMPEG). The
+  same archive is published beside the package on the release page.
+
+Qt for Python: PySide6 {PySide6-Essentials} and Shiboken6 {shiboken6}
+  The window uses Qt 6 through PySide6 (The Qt Company), under the GNU
+  LGPL version 3 (LICENSES/LGPL-3.0.txt, with LICENSES/GPL-3.0.txt). The Qt
+  and PySide6 libraries are separate files in _internal/ (PySide6/, Qt
+  libraries and plugins) and may be replaced with other builds of the same
+  version. Qt includes third-party parts with their own licences (listed at
+  doc.qt.io/qt-6/licenses-used-in-qt.html).
+  Source: download.qt.io/official_releases/QtForPython/pyside6/ (PySide6 and
+  Shiboken6 {PySide6-Essentials}) and download.qt.io/official_releases/qt/
+  (Qt), or code.qt.io.
+
+NumPy {numpy}
+  BSD-3-Clause, with bundled parts under their own licences (OpenBLAS and
+  others): LICENSES/numpy/. Source: pypi.org/project/numpy/{numpy}/,
+  github.com/numpy/numpy.
+
+Python {python}
+  PSF License (LICENSES/Python-LICENSE.txt). Source: python.org.
+
+PyInstaller {pyinstaller}
+  Its start-up program (bootloader) is in both executables: GPL-2.0 with
+  the bootloader exception, which allows this use (LICENSES/pyinstaller).
+  Source: github.com/pyinstaller/pyinstaller.
+
+On Windows, the Microsoft Visual C++ runtime files that come with Python
+(vcruntime140*.dll) are redistributable under Microsoft's terms.

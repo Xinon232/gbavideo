@@ -1,0 +1,21 @@
+{
+ "comment": "The FFmpeg the packaged converter bundles: these exact commits, unchanged (no patches). converter/packaging/ffmpeg/build_ffmpeg.py checks out the tag and refuses another commit.",
+ "sources": {
+  "ffmpeg": {
+   "version": "9.0.2",
+   "licence": "LGPL-2.1-or-later (as configured: no GPL, version 3 or non-free parts)",
+   "repository": "https://github.com/FFmpeg/FFmpeg.git",
+   "upstream": "https://git.ffmpeg.org/ffmpeg.git",
+   "tag": "n9.0.2",
+   "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8"
+  },
+  "dav1d": {
+   "version": "1.5.4",
+   "licence": "BSD-2-Clause",
+   "repository": "https://github.com/videolan/dav1d.git",
+   "upstream": "https://code.videolan.org/videolan/dav1d.git",
+   "tag": "1.5.4",
+   "commit": "54706fc6bc0cdecab7e9593974a4039cc038fca7"
+  }
+ }
+}
