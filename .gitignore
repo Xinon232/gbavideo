@@ -1,0 +1,15 @@
+# build output and generated media
+player/build/
+app/build/
+hwtest/
+__pycache__/
+*.pyc
+*.gbvideo
+*.mp4
+*.img
+*.model
+*.raw
+*.rgb
+dist/
+converter/.venv/
+.venv/
