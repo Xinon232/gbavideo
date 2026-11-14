@@ -23,8 +23,8 @@ FFmpeg are inside.
 
 | System | Archive | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.0-windows-x64.zip` | double-click `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-1.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-1.1-windows-x64.zip` | double-click `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-1.1-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 - Windows: the program is not signed, so SmartScreen may warn the first
   time ("More info" > "Run anyway" if you trust the download).
@@ -75,7 +75,9 @@ command line alone needs only numpy and an FFmpeg.
 The window remembers its settings, the output folder, the number of CPU
 cores and its size (Linux: `~/.config/gbavideo/gbvideo-converter.ini`,
 Windows: `%APPDATA%\gbavideo\gbvideo-converter.ini`). **Copy command** puts
-the `gbvconv.py` command for the selected video on the clipboard.
+the `gbvconv.py` command for the selected video on the clipboard. **Reset
+settings to default** sets the settings of the selected video (and of the
+videos added later) back to the defaults in bold below.
 
 ## Settings
 
@@ -83,7 +85,7 @@ the `gbvconv.py` command for the selected video on the clipboard.
 |---|---|---|
 | Size | **240x160**, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the whole width. The wide sizes leave black bars on the GBA (or fill the screen with the player's *Widescreen: Zoom*) and need less data. Never reduced by the player. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
-| Frame rate | 15, **20**, 30 fps | The GBA's 59.73 Hz refresh / 4, / 3, / 2. 20 fps is what every video plays at on every cart; 30 fps only for easy videos. |
+| Frame rate | 15, **20**, 24, 30 fps | The GBA's 59.73 Hz refresh / 4, / 3, / 2.5, / 2. 20 fps is what every video plays at on every cart. 24 fps (23.89) keeps every picture of a film made at 24 fps, each shown for 2 and 3 refreshes in turn. 30 fps only for easy videos. |
 | Quality | Low, **Medium**, High | Compression: higher keeps more detail and makes bigger files. |
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding together). Lower it if playback stutters on a slow card; a busy scene then loses detail for a moment. |
 | Skippable frames | **on** | Every second frame may be skipped by the player when it falls behind (player setting *Frame rate: Auto / Half*). About 20 % bigger files. |
@@ -113,7 +115,7 @@ gbvconv --info film.gbvideo                         # what a file holds
 |---|---|
 | `--size 240x160 / 240x136 / 240x100` | Size |
 | `--fit bars / crop / stretch` | Fit |
-| `--fps 15 / 20 / 30` | Frame rate |
+| `--fps 15 / 20 / 24 / 30` | Frame rate |
 | `--quality low / medium / high` | Quality |
 | `--peak-rate KIB` (0 = no cap) | Peak rate |
 | `--skippable` / `--no-skippable` | Skippable frames |
@@ -157,7 +159,7 @@ By hand, on either system:
 
 ```sh
 python -m pip install -r converter/packaging/requirements-build.txt     # pinned versions (with meson and ninja)
-python converter/build.py --smoke                                       # dist/gbvideo-converter-1.0-<system>/ and its archive
+python converter/build.py --smoke                                       # dist/gbvideo-converter-1.1-<system>/ and its archive
 ```
 
 Building FFmpeg needs a C compiler, make, nasm and pkg-config: on Linux

@@ -1,3 +1,25 @@
+# gbavideo 1.1
+
+## Files
+
+| File | What |
+|---|---|
+| `gbavideo.gba` | The ROM (SuperCard SD, EZ-Flash Omega / Omega DE, EverDrive GBA) |
+| `gbvideo-converter-1.1-windows-x64.zip` | The converter for Windows 10 / 11 (64-bit) |
+| `gbvideo-converter-1.1-linux-x86_64.tar.gz` | The converter for Linux x86-64 (glibc 2.35 or newer) |
+| `ffmpeg-9.0.2-dav1d-1.5.4-source.tar.gz` | The source of the FFmpeg in the converter packages (also inside them) |
+| `gbavideo-full-controls.pdf` | The instruction manual |
+
+## Changes
+
+- Converter: a **24 fps** frame rate (23.89 fps, the GBA's 59.73 Hz / 2.5):
+  films made at 24 fps keep every picture, each shown for 2 and 3 refreshes
+  in turn. 20 fps stays the default.
+- Converter: **Reset settings to default** sets the selected video's
+  settings (and those of videos added later) back to the defaults.
+- Player: subtitle timing in steps of **1 s and 100 ms** (*Timing +1 s /
+  -1 s / +100 ms / -100 ms*; it was 10 ms). Timings saved by 1.0 are kept.
+
 # gbavideo 1.0
 
 The first release: a video player for the Game Boy Advance and the PC

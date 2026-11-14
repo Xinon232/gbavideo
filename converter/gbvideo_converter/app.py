@@ -95,13 +95,17 @@ class MainWindow(QMainWindow):
         self.btn_apply_all.setToolTip('Copy the picture and sound settings of the selected video to every video in the list '
                                       '(not the trim, title or output)')
         self.btn_apply_all.clicked.connect(self.apply_to_all)
+        self.btn_reset = QPushButton('Reset settings to default')
+        self.btn_reset.setToolTip('Set the picture, sound and subtitle settings of the selected video (and of videos '
+                                  'added later) back to the recommended defaults')
+        self.btn_reset.clicked.connect(self.reset_settings)
         self.btn_convert = QPushButton('Convert all')
         self.btn_convert.setStyleSheet('font-weight: bold;')
         self.btn_convert.clicked.connect(self.start)
         self.btn_cancel = QPushButton('Cancel')
         self.btn_cancel.clicked.connect(self.cancel)
         self.btn_cancel.setEnabled(False)
-        for b in (self.btn_add, self.btn_remove, self.btn_apply_all):
+        for b in (self.btn_add, self.btn_remove, self.btn_apply_all, self.btn_reset):
             top.addWidget(b)
         top.addStretch()
         top.addWidget(self.btn_convert)
@@ -208,8 +212,8 @@ class MainWindow(QMainWindow):
                                 'and cuts the edges, stretch fills it and distorts.')
         f.addRow('Fit:', self.cmb_fit)
         self.cmb_fps = self._combo(core.FPS)
-        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2). 20 is the recommended rate; 30 plays only '
-                                'easy videos smoothly.')
+        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2.5, / 2). 20 is the recommended rate and plays '
+                                'every video; 24 suits films made at 24 fps; 30 plays only easy videos smoothly.')
         f.addRow('Frame rate:', self.cmb_fps)
         self.cmb_quality = self._combo(core.QUALITIES)
         self.cmb_quality.setToolTip('Compression quality: higher keeps more detail and makes larger files.')
@@ -629,6 +633,13 @@ class MainWindow(QMainWindow):
         self.lbl_out_folder.setText(fm.elidedText(text, Qt.ElideMiddle, 250))
         self.lbl_out_folder.setToolTip(text)
 
+    def reset_settings(self):
+        """The picture, sound and subtitle settings back to the defaults: for
+        the selected video and for videos added later."""
+        self._fill_settings(core.clean_settings({}))
+        self._settings_edited()
+        self.lbl_status.setText('Settings reset to default')
+
     def apply_to_all(self):
         s = self.form_settings()
         for j in self.jobs:
@@ -648,7 +659,7 @@ class MainWindow(QMainWindow):
         busy = self.thread is not None
         has = self.current is not None
         for w in (self.cmb_size, self.cmb_fit, self.cmb_fps, self.cmb_quality, self.spin_peak, self.chk_skip,
-                  self.cmb_audio, self.chk_srt, self.spin_workers, self.btn_apply_all, self.btn_add):
+                  self.cmb_audio, self.chk_srt, self.spin_workers, self.btn_apply_all, self.btn_add, self.btn_reset):
             w.setEnabled(not busy)
         for w in (self.edit_title, self.edit_output, self.btn_mark_start, self.btn_mark_end, self.btn_trim_reset,
                   self.edit_start, self.edit_end, self.btn_remove):
@@ -976,8 +987,10 @@ and <i>240x100</i> (2.4:1) are for wide films: they leave black bars on the GBA 
 <i>Widescreen: Zoom</i> setting) and need less data.</p>
 <p><b>Fit</b>: <i>Black bars</i> keeps the whole picture; <i>Crop</i> fills the size and cuts the edges;
 <i>Stretch</i> fills it and distorts.</p>
-<p><b>Frame rate</b>: 15, 20 or 30 pictures per second (the GBA's 59.73 Hz refresh / 4, / 3, / 2).
-20 fps is recommended; 30 fps plays smoothly only for easy videos.</p>
+<p><b>Frame rate</b>: 15, 20, 24 or 30 pictures per second (the GBA's 59.73 Hz refresh / 4, / 3, / 2.5, / 2).
+20 fps is recommended and plays every video. 24 fps keeps the pictures of films made at 24 fps (they are shown
+for 2 and 3 refreshes in turn, as on a TV); very busy scenes may play a little late. 30 fps plays smoothly only
+for easy videos.</p>
 <p><b>Quality</b>: Low, Medium, High. Higher keeps more detail and makes larger files.</p>
 <p><b>Peak rate</b>: the most data the GBA reads in any second (picture, sound and padding).
 104 KiB/s is the default; lower it when playback stutters on a slow card. Busy scenes then lose some detail

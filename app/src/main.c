@@ -33,7 +33,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "1.0"
+#define VERSION "1.1"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -310,7 +310,7 @@ static int import_screen(void) {
 }
 
 /* ---- the Subtitles page of the menu ---- */
-enum { S_ONOFF, S_IMPORT, S_TIMING, S_PLUS1, S_MINUS1, S_PLUS10, S_MINUS10, S_SIZE, S_POS, S_STYLE, S_ROWS };
+enum { S_ONOFF, S_IMPORT, S_TIMING, S_PLUS1, S_MINUS1, S_PLUS100, S_MINUS100, S_SIZE, S_POS, S_STYLE, S_ROWS };
 static const struct video_rec *subs_rec;
 static char *fmt_timing(char *o, int t) {
   *o++ = t < 0 ? '-' : '+';
@@ -318,7 +318,7 @@ static char *fmt_timing(char *o, int t) {
   o = fmt_u(o, a / 100);
   *o++ = '.';
   *o++ = (char)('0' + a / 10 % 10);
-  *o++ = (char)('0' + a % 10);
+  if (a % 10) *o++ = (char)('0' + a % 10);     /* (10 ms steps only in saves from before the 100 ms step) */
   return fmt_s(o, " s");
 }
 
@@ -341,8 +341,8 @@ static void subs_row(const struct list *l, unsigned i, struct row *o) {
   case S_TIMING: fmt_timing(fmt_s(o->text, "Timing (this video): "), subs_rec ? subs_rec->sub_timing : 0); o->flags |= RF_SUB; return;
   case S_PLUS1: strcpy(o->text, "Timing +1 s"); break;
   case S_MINUS1: strcpy(o->text, "Timing -1 s"); break;
-  case S_PLUS10: strcpy(o->text, "Timing +10 ms"); break;
-  case S_MINUS10: strcpy(o->text, "Timing -10 ms"); break;
+  case S_PLUS100: strcpy(o->text, "Timing +100 ms"); break;
+  case S_MINUS100: strcpy(o->text, "Timing -100 ms"); break;
   case S_SIZE: name_value(o->text, "Size", sub_size_names[s->sub_size]); strcpy(o->right, "(all videos)"); break;
   case S_POS: name_value(o->text, "Position", sub_pos_names[s->sub_pos]); strcpy(o->right, "(all videos)"); break;
   default: name_value(o->text, "Style", sub_style_names[s->sub_style]); strcpy(o->right, "(all videos)"); break;
@@ -363,13 +363,13 @@ static void subs_page(struct video_rec *rec) {
     if (k == LIST_LOCK) { ui_sleep(); continue; }
     if (k != KEY_A) break;
     int c;
-    static const int16_t steps[4] = {100, -100, 1, -1};
+    static const int16_t steps[4] = {100, -100, 10, -10};   /* 10 ms units: +-1 s, +-100 ms */
     switch (l.sel) {
     case S_ONOFF:
       if (subs_set_enabled(!subs_enabled())) play_ring_lost = 1;
       break;
     case S_IMPORT: if (import_screen()) imported = 1; break;
-    case S_PLUS1: case S_MINUS1: case S_PLUS10: case S_MINUS10: {
+    case S_PLUS1: case S_MINUS1: case S_PLUS100: case S_MINUS100: {
       int t = rec->sub_timing + steps[l.sel - S_PLUS1];
       if (t > SUB_TIMING_MAX) t = SUB_TIMING_MAX;
       if (t < -SUB_TIMING_MAX) t = -SUB_TIMING_MAX;
