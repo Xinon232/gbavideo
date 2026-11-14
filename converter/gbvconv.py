@@ -33,7 +33,7 @@ from fractions import Fraction
 
 import numpy as np
 
-VERSION = '1.0'
+VERSION = '1.1'
 W = 240
 GBA_CLOCK = 16777216
 CYCLES_PER_REFRESH = 280896
@@ -886,7 +886,7 @@ def adpcm_decode(data, n, pred, index):
 # --------------------------------------------------------------------------
 # Container
 # --------------------------------------------------------------------------
-FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '30': REFRESH / 2}
+FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '24': REFRESH * 2 / 5, '30': REFRESH / 2}
 SIZES = {'240x160': (160, 160), '240x136': (136, 136), '240x100': (104, 100)}   # name: (coded height, picture height)
 
 
@@ -1203,7 +1203,7 @@ def build_parser():
                     help='how the source fills the size: bars (keep the whole picture, black bars; default), '
                          'crop (fill, cut the edges), stretch')
     ap.add_argument('--fps', default='20',
-                    help='frame rate: 15, 20 (default) or 30 (59.7275 / 4, / 3, / 2); other values are snapped to '
+                    help='frame rate: 15, 20 (default), 24 or 30 (59.7275 / 4, / 3, / 2.5, / 2); other values are snapped to '
                          '59.7275/k when within 1%%')
     ap.add_argument('--exact-fps', action='store_true', help='do not snap the frame rate to the GBA refresh')
     ap.add_argument('--height', type=int, help='coded picture height (multiple of 8, <= 160); overrides --size')

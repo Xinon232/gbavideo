@@ -15,7 +15,7 @@ import gbvconv
 
 SIZES = [('240x160', '240x160 (full screen)'), ('240x136', '240x136 (16:9)'), ('240x100', '240x100 (2.4:1 cinema)')]
 FITS = [('bars', 'Black bars (whole picture)'), ('crop', 'Crop to fill'), ('stretch', 'Stretch')]
-FPS = [('15', '15 fps'), ('20', '20 fps'), ('30', '30 fps')]
+FPS = [('15', '15 fps'), ('20', '20 fps'), ('24', '24 fps'), ('30', '30 fps')]
 QUALITIES = [('low', 'Low (smaller)'), ('medium', 'Medium'), ('high', 'High (larger)')]
 AUDIO = [('adpcm', 'IMA ADPCM (4-bit)'), ('pcm', 'PCM (8-bit)'), ('none', 'No sound')]
 RATES = list(gbvconv.AUDIO_RATES)
@@ -140,7 +140,7 @@ def command_line(argv):
 _FILM_VIDEO_KIBS = 47.0
 _SIZE_F = {'240x160': 1.0, '240x136': 0.89, '240x100': 0.72}
 _QUALITY_F = {'low': 0.92, 'medium': 1.0, 'high': 1.23}
-_FPS_F = {'15': 0.99, '20': 1.0, '30': 1.2}
+_FPS_F = {'15': 0.99, '20': 1.0, '24': 1.09, '30': 1.2}
 _SKIP_F = 1.22
 _WORST_VIDEO_KIBS = 230.0        # colour noise, all I-frames, 240x160 at 20 fps
 

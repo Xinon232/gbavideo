@@ -228,6 +228,7 @@ SimpleDocTemplate(str(output), pagesize=(595.28, 841.89), rightMargin=56, leftMa
 # Everything of the Markdown is in the PDF.
 pdf = PdfReader(str(output))
 text = ''.join(p.extract_text() for p in pdf.pages)
+text = re.sub(r'gbavideo [0-9.]+ · Instruction manual · Halim Jarrar\n\d+\n', '', text)   # the footers (a paragraph may run across pages)
 seen = re.sub(r'\s+', '', text)
 
 

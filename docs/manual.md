@@ -1,4 +1,4 @@
-# gbavideo 1.0
+# gbavideo 1.1
 
 ## Instruction manual
 
@@ -194,7 +194,7 @@ menu.
 - **Import Subtitles**: choose any `.srt` on the card (the linked file's
   name shows at the right, "(none)" when there is none).
 - **Timing (this video)**: the offset now; *Timing +1 s*, *-1 s*,
-  *+10 ms*, *-10 ms* change it. "+" shows the subtitles later, "−" earlier.
+  *+100 ms*, *-100 ms* change it. "+" shows the subtitles later, "−" earlier.
 - **Size** (all videos): *Small* (a small, thin font; Latin letters only:
   other text is drawn in Medium), *Medium* (default), *Big*. A cue too
   large for the screen is drawn one size smaller.
@@ -275,8 +275,8 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.0-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-1.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-1.1-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-1.1-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -306,7 +306,9 @@ converter/gbvconv.py IN OUT` for the command line.
    type the times; *Whole video* undoes it.
 4. **Settings** (right; below). They belong to the selected video; new
    videos get the settings shown; *Use these settings for all* copies the
-   picture and sound settings to every video in the queue.
+   picture and sound settings to every video in the queue; *Reset settings
+   to default* sets the selected video's settings (and those of videos added
+   later) back to the defaults (bold in the table).
 5. **Convert all**: the videos are converted one after another; the bar
    shows the progress, the speed and the time left; *Cancel* stops (nothing
    half-written is left). A video that fails is marked with the reason and
@@ -323,7 +325,7 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 |---|---|---|
 | Size | **240x160** (full screen), 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. The wide sizes need less data and leave black bars (or use Widescreen: Zoom). The player never makes it smaller. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
-| Frame rate | 15, **20**, 30 fps | The GBA's 59.73 Hz screen / 4, / 3, / 2. 20 fps plays on every cart; 30 fps only for easy videos. |
+| Frame rate | 15, **20**, 24, 30 fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5, / 2. 20 fps plays everything on every cart. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV). 30 fps only for easy videos. |
 | Quality | Low, **Medium**, High | Higher keeps more detail and makes bigger files. |
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card. |
 | Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
@@ -355,7 +357,7 @@ gbvconv --info FILE.gbvideo                       what a file holds
 |---|---|
 | `--size` | `240x160`, `240x136`, `240x100` |
 | `--fit` | `bars`, `crop`, `stretch` |
-| `--fps` | `20`, `15`, `30` |
+| `--fps` | `20`, `15`, `24`, `30` |
 | `--quality` | `medium`, `low`, `high` |
 | `--peak-rate KIB` | `104`; `0` = no cap |
 | `--skippable` / `--no-skippable` | on |
@@ -392,7 +394,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 1.0
+gbavideo 1.1
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 
