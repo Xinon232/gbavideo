@@ -1,4 +1,4 @@
-# gbavideo 1.1
+# gbavideo 1.2
 
 ## Instruction manual
 
@@ -80,6 +80,9 @@ asleep. After waking, keys count again once all have been let go.
 | SELECT | the menu (playback pauses) |
 | Left / Right | seek back / forward by the seek step (hold: repeats) |
 | Up / Down | Volume Boost louder / softer (when Volume Boost is on) |
+
+With the picture turned (Angle), the D-pad turns with it: left, right, up and
+down are those of the picture as you see it, whichever way you hold the GBA.
 | L+R | lock |
 
 ```screens
@@ -103,8 +106,10 @@ screens-playing.png 15 Widescreen video, Zoom
 - **Volume Boost** (Settings > Volume Boost: On): Up / Down change it in
   steps: off, +3 dB, +6 dB, +9 dB, with a limiter so loud parts do not
   distort. The level is kept for the next video.
-- **Pause** stops picture and sound; A goes on exactly where it stopped.
-  Locked while paused, the GBA sleeps.
+- **Pause** stops picture and sound and shows the time, for example
+  "Pause  12:34 / 1:58:20" (the picture's time / the video's length; it
+  follows a seek while paused); A goes on exactly where it stopped. Locked
+  while paused, the GBA sleeps.
 - **The end**: the last picture stays with "End"; A goes back to the list.
 - When the card cannot keep up for a moment, the sound goes on and the
   pictures catch up at the next keyframe (with Frame rate *Auto*, frames
@@ -143,7 +148,8 @@ video's name). Up / Down choose, A opens a row, B or SELECT closes the menu
 - **Angle** (this video): *Normal*, *90° right*, *90° left*, *Upside down*.
   The picture turns at once (hold the GBA turned: a sideways picture uses
   the screen's full height, 160 by 107 pixels); messages and subtitles turn
-  with it. The keys do not turn. Saved for the video.
+  with it, and so does the D-pad (its directions are the picture's).
+  Saved for the video.
 - **Subtitles** (this video): On / Off, opens the Subtitles page (below).
 - **Seeking** (all videos): the seek step, *1 s*, *10 s*, *1 min*, *5 min*,
   *10 min* or *30 min*.
@@ -275,8 +281,8 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.1-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-1.1-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -330,7 +336,7 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card. |
 | Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
 | Sound format | **IMA ADPCM**, PCM, none | Always mono. ADPCM needs half the data of 8-bit PCM. |
-| Sound rate | 10512, 13379, **18157**, 21024, 26758, 31536 Hz | Lower needs less data. |
+| Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | 32768 Hz is the GBA sound output's own rate and sounds clearest; lower rates need less data and sound duller. The GBA plays the sound noise shaped (as gbamp3). |
 | Volume | **0 dB** (−20 to +20) | Louder or softer sound. |
 | Title | the video's name | Stored in the file. |
 | Output | `<name>.gbvideo` next to the video | Or a folder for new files (*Folder…*), or any name (*…*). Existing files are replaced only after a Yes. |
@@ -362,7 +368,7 @@ gbvconv --info FILE.gbvideo                       what a file holds
 | `--peak-rate KIB` | `104`; `0` = no cap |
 | `--skippable` / `--no-skippable` | on |
 | `--audio` | `adpcm`, `pcm`, `none` |
-| `--rate HZ` | `18157` |
+| `--rate HZ` | `32768` |
 | `--gain DB` | `0` |
 | `--title TEXT` | the input's name |
 | `--start S`, `--duration S` | convert a part (seconds) |
@@ -394,7 +400,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 1.1
+gbavideo 1.2
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 

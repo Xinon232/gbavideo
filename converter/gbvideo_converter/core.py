@@ -21,7 +21,7 @@ AUDIO = [('adpcm', 'IMA ADPCM (4-bit)'), ('pcm', 'PCM (8-bit)'), ('none', 'No so
 RATES = list(gbvconv.AUDIO_RATES)
 
 DEFAULTS = dict(size='240x160', fit='bars', fps='20', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
-                skippable=True, audio='adpcm', rate=18157, gain=0.0, copy_srt=True)
+                skippable=True, audio='adpcm', rate=32768, gain=0.0, copy_srt=True)
 
 
 def clean_settings(s):

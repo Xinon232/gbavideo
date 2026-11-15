@@ -1,4 +1,4 @@
-# gbavideo 1.1
+# gbavideo 1.2
 
 A video player for the Game Boy Advance. It plays videos streamed from the
 SD card of a **SuperCard SD**, **EZ-Flash Omega** (also the Definitive
@@ -33,8 +33,8 @@ The instruction manual with every screen and key is
 
    | System | Archive | Start |
    |---|---|---|
-   | Windows 10 / 11, 64-bit | `gbvideo-converter-1.1-windows-x64.zip` | `gbvideo-converter.exe` |
-   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-1.1-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+   | Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | `gbvideo-converter.exe` |
+   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
    Nothing else needs to be installed. Windows may warn the first time
    because the program is not signed (*More info* > *Run anyway*). On Linux,
@@ -109,7 +109,7 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 1.1, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE)),
+gbavideo 1.2, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE)),
 without any warranty. The video codec is Ausar's GBA Video Player
 (GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); all
 credits and licences are in [`NOTICES.md`](NOTICES.md).

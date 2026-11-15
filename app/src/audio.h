@@ -2,7 +2,7 @@
 #ifndef GBV_AUDIO_OUT_H
 #define GBV_AUDIO_OUT_H
 #include <stdint.h>
-#define AUDIO_RING 16384u   /* bytes = samples; 1.22 s at 13379 Hz, 0.90 s at 18157 Hz */
+#define AUDIO_RING 16384u   /* bytes = samples; 0.90 s at 18157 Hz, 0.50 s at 32768 Hz */
 extern volatile uint32_t audio_wr, audio_rd, audio_debt, vblank_count;
 extern uint32_t audio_wr_abs;   /* sound position (samples from the file's start) of audio_wr */
 extern volatile uint32_t keys_now, keys_seen;   /* sampled by the interrupt (input.c reads them) */

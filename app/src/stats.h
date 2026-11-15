@@ -66,7 +66,7 @@ struct gbv_stats {
   uint32_t sub_changes, sub_late, sub_late_max, sub_cue;             /* 992: text changes; changes > 3 cs (two refreshes) after their time; most late (cs); first cue shown (0xFFFF none) */
   uint32_t sub_count, sub_lines, sub_size_used, sub_shrunk;          /* 1008: cues shown; lines; size drawn; cues drawn smaller */
   uint32_t sub_cut, sub_inplace, sub_work_max, sub_t;                /* 1024: cues with lines left out; drawn in place; longest piece of work (cycles); subtitle time (cs) */
-  uint32_t resyncs, links_saved, sub_timing, sub_pad;               /* 1040: stream started again after the menu used the ring; links saved; timing (cs) */
+  uint32_t resyncs, links_saved, sub_timing, refills_lost;          /* 1040: stream started again after the menu used the ring; links saved; timing (cs); sound refills lost (interrupts off too long: samples skipped to stay in step) */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
 _Static_assert(sizeof(struct gbv_stats) == 1056, "stats layout");

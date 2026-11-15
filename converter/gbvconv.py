@@ -14,7 +14,7 @@ per-frame packets with interleaved sound, GOPs on 512-byte sectors) are in
 docs/gbvideo-format.md. It needs only numpy and ffmpeg.
 
 Defaults (the recommended settings): 240x160, 19.91 fps, mono IMA ADPCM
-at 18157 Hz, a keyframe every 2 s, medium quality, a peak rate of 104 KiB/s
+at 32768 Hz (the GBA sound output's own rate), a keyframe every 2 s, medium quality, a peak rate of 104 KiB/s
 over any second, skippable frames on.
 """
 import os
@@ -33,7 +33,7 @@ from fractions import Fraction
 
 import numpy as np
 
-VERSION = '1.1'
+VERSION = '1.2'
 W = 240
 GBA_CLOCK = 16777216
 CYCLES_PER_REFRESH = 280896
@@ -883,6 +883,20 @@ def adpcm_decode(data, n, pred, index):
     return res
 
 
+def shape8(values):
+    """16-bit samples to 8 bits as the player does (gbv_audio.c shape8, gbamp3's
+    GAC output): first-order noise shaping, the error of each sample carried into
+    the next (reference for the tests)."""
+    out = np.zeros(len(values), np.int8)
+    e = 0
+    for i, v in enumerate(values):
+        x = max(-32768, min(32639, int(v) + e))
+        q = (x + 128) >> 8
+        e = x - (q << 8)
+        out[i] = q
+    return out
+
+
 # --------------------------------------------------------------------------
 # Container
 # --------------------------------------------------------------------------
@@ -1019,7 +1033,9 @@ def scale_filter(height, fit, picture=None):
 
 def video_filter(fps, height, fit, extra, picture=None):
     """ffmpeg filter: frame rate, then scale_filter."""
-    chain = [f'fps={fps.numerator}/{fps.denominator}', scale_filter(height, fit, picture)]
+    # start_time=0: the pictures start at the file's time 0 like the sound (a
+    # picture that starts later is held from 0), so picture and sound line up
+    chain = [f'fps=fps={fps.numerator}/{fps.denominator}:start_time=0', scale_filter(height, fit, picture)]
     if extra:
         chain.append(extra)
     return ','.join(chain) + ',format=rgb24'
@@ -1091,11 +1107,23 @@ def frame_reader(path, fps, height, fit, start, duration, extra, picture=None):
 class AudioReader:
     """The source's sound, mono 16-bit at `rate`, decoded by ffmpeg into a
     temporary file (a film's sound does not have to fit in memory) while the
-    picture is encoded; samples(a, b) waits for it."""
+    picture is encoded; samples(a, b) waits for it.
 
-    def __init__(self, path, rate, start, duration, gain_db, tmpdir=None, ffmpeg=None):
+    The sound is placed by its timestamps, as the pictures are: from the
+    file's time 0 (sound that starts later is preceded by silence) and gaps
+    in it filled with silence (aresample async), so a film whose sound has
+    holes or starts late stays in step all the way. exact: the rate the GBA
+    really plays (16777216 / timer reload); when it is not the whole number
+    ffmpeg made, a sample is repeated or left out now and then (every few
+    seconds at most) so the sound keeps the GBA's time over hours."""
+
+    def __init__(self, path, rate, start, duration, gain_db, tmpdir=None, ffmpeg=None, exact=None):
         ss, t = _trim(start, duration)
-        af = ['-af', f'volume={gain_db}dB'] if gain_db else []
+        self.ratio = float(rate) / float(exact) if exact else 1.0
+        chain = [f'aresample=async=1000:first_pts=0']
+        if gain_db:
+            chain.append(f'volume={gain_db}dB')
+        af = ['-af', ','.join(chain)]
         self.file = tempfile.NamedTemporaryFile(prefix='gbv-', suffix='.pcm', dir=tmpdir, delete=False)
         self.err = tempfile.TemporaryFile()
         cmd = [ffmpeg or find_ffmpeg(), '-v', 'error', '-nostdin', '-y', *ss, '-i', path, *t,
@@ -1123,8 +1151,15 @@ class AudioReader:
             self.data = np.memmap(self.file.name, np.int16, 'r', shape=(size,))
 
     def samples(self, a, n, cancel=None):
-        """Samples a..a+n-1 (int32), zeros past the end."""
+        """Samples a..a+n-1 at the GBA's exact rate (int32), zeros past the end."""
         self.wait(cancel)
+        if self.ratio != 1.0:
+            idx = np.floor((np.arange(a, a + n, dtype=np.float64)) * self.ratio).astype(np.int64)
+            idx = idx[idx < len(self.data)]
+            chunk = np.asarray(self.data[idx], np.int32) if len(idx) else np.zeros(0, np.int32)
+            if len(chunk) < n:
+                chunk = np.concatenate([chunk, np.zeros(n - len(chunk), np.int32)])
+            return chunk
         chunk = np.asarray(self.data[a:a + n], np.int32)
         if len(chunk) < n:
             chunk = np.concatenate([chunk, np.zeros(n - len(chunk), np.int32)])
@@ -1189,7 +1224,7 @@ def info_main(paths):
 # Options and the conversion (shared by this command line and the window)
 # --------------------------------------------------------------------------
 DEFAULT_PEAK_RATE = 104.0        # KiB/s, the whole stream (docs/gbvideo-format.md)
-AUDIO_RATES = (10512, 13379, 18157, 21024, 26758, 31536)
+AUDIO_RATES = (10512, 13379, 18157, 21024, 26758, 32768)
 
 
 def build_parser():
@@ -1223,10 +1258,11 @@ def build_parser():
                     help='make every second frame of a GOP a non-reference frame the player may skip (default on)')
     ap.add_argument('--peak-rate', type=float, default=DEFAULT_PEAK_RATE,
                     help='peak rate cap in KiB/s: the most the player reads in any one second (whole stream: '
-                         'picture, sound and padding); default 104 (about 95 KiB/s of picture with ADPCM 18157 Hz); 0 = no cap')
+                         'picture, sound and padding); default 104 (about 88 KiB/s of picture with ADPCM 32768 Hz); 0 = no cap')
     ap.add_argument('--audio', choices=['none', 'pcm', 'adpcm'], default='adpcm', help='sound format (mono; default adpcm)')
-    ap.add_argument('--rate', type=int, default=18157,
-                    help='audio rate in Hz (default 18157; e.g. 10512, 13379, 18157, 21024, 26758, 31536)')
+    ap.add_argument('--rate', type=int, default=32768,
+                    help='audio rate in Hz (default 32768, the GBA sound output\'s own rate; e.g. 10512, 13379, '
+                         '18157, 21024, 26758)')
     ap.add_argument('--gain', type=float, default=0.0, help='audio gain in dB')
     ap.add_argument('--title', default='', help='title stored in the header (default: the input file name)')
     ap.add_argument('--filter', default='', help='extra ffmpeg video filter after scaling')
@@ -1363,7 +1399,7 @@ def convert(a, progress=None, cancel=None):
             raise ConvertError(f'cannot write in {outdir}: {e.strerror or e}')
         tmp_name, data = tmp.name, tmp
         if afmt:
-            audio = AudioReader(a.input, a.rate, a.start, a.duration, a.gain, outdir, ffmpeg)
+            audio = AudioReader(a.input, a.rate, a.start, a.duration, a.gain, outdir, ffmpeg, exact_rate)
         model_f = open(a.model, 'wb') if a.model else None
 
         def write(b):

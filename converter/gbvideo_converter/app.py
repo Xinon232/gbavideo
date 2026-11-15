@@ -240,8 +240,8 @@ class MainWindow(QMainWindow):
         self.cmb_rate = QComboBox()
         for r in core.RATES:
             self.cmb_rate.addItem(f'{r} Hz', r)
-        self.cmb_rate.setToolTip('Samples per second (rates the GBA timer makes exactly). 18157 Hz is the default; '
-                                 '13379 Hz needs less data.')
+        self.cmb_rate.setToolTip('Samples per second (rates the GBA timer makes exactly). 32768 Hz is the default: '
+                                 'the GBA sound output\'s own rate, the clearest; lower rates need less data.')
         f.addRow('Rate:', self.cmb_rate)
         self.spin_gain = QDoubleSpinBox()
         self.spin_gain.setRange(-20, 20)
@@ -998,8 +998,9 @@ for a moment.</p>
 <p><b>Skippable frames</b>: every second frame may be skipped when the GBA falls behind (Settings &gt;
 Frame rate: Auto or Half). About 20 % larger files; recommended.</p>
 <h3>Sound</h3>
-<p>Always mono. <b>IMA ADPCM</b> (default) needs half the data of 8-bit <b>PCM</b>. <b>Rate</b>: 18157 Hz is the
-default; 13379 Hz or 10512 Hz need less data, 21024 Hz and more sound clearer.</p>
+<p>Always mono. <b>IMA ADPCM</b> (default) needs half the data of 8-bit <b>PCM</b>; the GBA plays it with noise
+shaping, as gbamp3. <b>Rate</b>: 32768 Hz is the default, the GBA sound output's own rate and the clearest;
+lower rates need less data and sound duller.</p>
 <h3>File</h3>
 <p><b>Title</b> is stored in the file. <b>Output</b> is the .gbvideo file (default: the video's name, next to it).
 Copy it to <i>/gbavideo</i> on the SD card. <b>Subtitles</b>: a .srt file with the video's name is copied beside

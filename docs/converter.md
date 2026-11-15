@@ -23,8 +23,8 @@ FFmpeg are inside.
 
 | System | Archive | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.1-windows-x64.zip` | double-click `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-1.1-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | double-click `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 - Windows: the program is not signed, so SmartScreen may warn the first
   time ("More info" > "Run anyway" if you trust the download).
@@ -90,7 +90,7 @@ videos added later) back to the defaults in bold below.
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding together). Lower it if playback stutters on a slow card; a busy scene then loses detail for a moment. |
 | Skippable frames | **on** | Every second frame may be skipped by the player when it falls behind (player setting *Frame rate: Auto / Half*). About 20 % bigger files. |
 | Sound format | **IMA ADPCM**, PCM, none | Always mono. ADPCM (4 bits per sample) needs half the data of 8-bit PCM. |
-| Sound rate | 10512, 13379, **18157**, 21024, 26758, 31536 Hz | Rates the GBA's timer makes exactly. Lower needs less data. |
+| Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | Rates the GBA's timer makes exactly. 32768 Hz is the GBA sound output's own rate and the clearest; lower rates need less data. The sound and the pictures are placed by the source's timestamps (a hole in the sound is filled with silence, a picture that starts late is held from the start), so long films stay in step. |
 | Volume | **0 dB** (−20 … +20) | Louder or quieter sound. |
 | Title | the video's name | Stored in the file. |
 | Output | `<video name>.gbvideo` next to the video | Or a folder of your choice for new videos (*New files*), or any file name (…). |
@@ -159,7 +159,7 @@ By hand, on either system:
 
 ```sh
 python -m pip install -r converter/packaging/requirements-build.txt     # pinned versions (with meson and ninja)
-python converter/build.py --smoke                                       # dist/gbvideo-converter-1.1-<system>/ and its archive
+python converter/build.py --smoke                                       # dist/gbvideo-converter-1.2-<system>/ and its archive
 ```
 
 Building FFmpeg needs a C compiler, make, nasm and pkg-config: on Linux
