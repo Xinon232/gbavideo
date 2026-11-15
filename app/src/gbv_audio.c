@@ -27,27 +27,89 @@ static inline int to8(int v) {
   return s > 127 ? 127 : s;
 }
 
+/* 16 bits to 8 with noise shaping (gbamp3's GAC output): what rounding left
+ * out goes into the next sample, so the rounding noise moves up to where it
+ * is heard least instead of a hiss across the band. */
+static inline int shape8(int v, int *e) {
+  int x = v + *e;
+  if (x > 32639) x = 32639; else if (x < -32768) x = -32768;
+  int q = (x + 128) >> 8;
+  *e = x - (q << 8);
+  return q;
+}
+
+/* Per (step index, code & 7): the delta and the next step index, worked out
+ * once (1.4 + 0.7 KiB in IWRAM): a sample is then two table reads, an add,
+ * two clamps and the noise shaping (about a third of the time before). */
+#ifdef GBV_HOST
+static uint16_t delta_tab[89 * 8];
+static uint8_t next_tab[89 * 8];
+#else
+static uint16_t delta_tab[89 * 8] __attribute__((section(".iwram_bss.gbvaudio")));   /* (up to 61436: unsigned) */
+static uint8_t next_tab[89 * 8] __attribute__((section(".iwram_bss.gbvaudio")));
+#endif
+static int tabs_ready;
+
+static void make_tabs(void) {
+  for (int i = 0; i < 89; i++)
+    for (int c = 0; c < 8; c++) {
+      int step = ima_step[i], d = step >> 3;
+      if (c & 4) d += step;
+      if (c & 2) d += step >> 1;
+      if (c & 1) d += step >> 2;
+      int n = i + ima_index[c];
+      delta_tab[i * 8 + c] = (uint16_t)d;
+      next_tab[i * 8 + c] = (uint8_t)(n < 0 ? 0 : n > 88 ? 88 : n);
+    }
+  tabs_ready = 1;
+}
+
+/* One nibble: the prediction moves by the table's delta (the standard IMA
+ * algorithm, in a table), clamped; the next step index. */
+#define NIBBLE(code) do { \
+    unsigned k_ = (unsigned)index * 8u + ((code) & 7u); \
+    int d_ = delta_tab[k_]; \
+    pred = ((code) & 8u) ? pred - d_ : pred + d_; \
+    if (pred > 32767) pred = 32767; else if (pred < -32768) pred = -32768; \
+    index = next_tab[k_]; \
+  } while (0)
+#define SHAPE(v, o) do { \
+    int x_ = (v) + err; \
+    if (x_ > 32639) x_ = 32639; else if (x_ < -32768) x_ = -32768; \
+    int q_ = (x_ + 128) >> 8; \
+    err = x_ - (q_ << 8); \
+    (o) = (int8_t)q_; \
+  } while (0)
+
 CODE unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigned n, int8_t *out, int g) {
-  int pred = st->pred, index = st->index;
+  if (!tabs_ready) make_tabs();
+  int pred = st->pred, index = st->index, err = st->err;
   if (index < 0) index = 0; else if (index > 88) index = 88;
-  unsigned byte = 0;
   const uint8_t *s0 = src;
-  for (unsigned i = 0; i < n; i++) {
-    unsigned code;
-    if (!(i & 1)) { byte = *src++; code = byte & 15; } else code = byte >> 4;
-    int step = ima_step[index];
-    int delta = step >> 3;
-    if (code & 4) delta += step;
-    if (code & 2) delta += step >> 1;
-    if (code & 1) delta += step >> 2;
-    pred = (code & 8) ? pred - delta : pred + delta;
-    if (pred > 32767) pred = 32767; else if (pred < -32768) pred = -32768;
-    index += ima_index[code & 7];
-    if (index < 0) index = 0; else if (index > 88) index = 88;
-    out[i] = (int8_t)to8(g == 256 ? pred : boost_apply(pred, g));
+  unsigned pairs = n >> 1;
+  if (g == 256) {
+    while (pairs--) {
+      unsigned b = *src++;
+      NIBBLE(b & 15u); SHAPE(pred, out[0]);
+      NIBBLE(b >> 4); SHAPE(pred, out[1]);
+      out += 2;
+    }
+  } else {
+    while (pairs--) {
+      unsigned b = *src++;
+      NIBBLE(b & 15u); SHAPE(boost_apply(pred, g), out[0]);
+      NIBBLE(b >> 4); SHAPE(boost_apply(pred, g), out[1]);
+      out += 2;
+    }
+  }
+  if (n & 1) {                                    /* an odd count: the last byte's low nibble */
+    unsigned b = *src++;
+    NIBBLE(b & 15u);
+    SHAPE(g == 256 ? pred : boost_apply(pred, g), out[0]);
   }
   st->pred = pred;
   st->index = index;
+  st->err = err;
   return (unsigned)(src - s0);
 }
 

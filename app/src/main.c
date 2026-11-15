@@ -33,7 +33,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "1.1"
+#define VERSION "1.2"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;

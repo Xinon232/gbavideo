@@ -9,6 +9,7 @@
 struct gbv_adpcm {
   int32_t pred;
   int32_t index;
+  int32_t err;      /* noise shaping: what the last 8-bit sample left out (0 at a start or a seek) */
 };
 
 /* Decodes n samples (4-bit codes, low nibble first; a packet holds whole

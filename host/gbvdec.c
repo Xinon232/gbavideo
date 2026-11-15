@@ -93,6 +93,7 @@ int main(int argc, char **argv) {
     audio_pos = keys[k].audio_sample;
     ad.pred = keys[k].adpcm_pred;
     ad.index = keys[k].adpcm_index;
+    ad.err = 0;
     printf("start %u %llu\n", frame, (unsigned long long)audio_pos);
   }
   uint64_t gop_start = 0;

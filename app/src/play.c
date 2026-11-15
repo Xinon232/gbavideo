@@ -77,7 +77,7 @@ static uint16_t fb[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
 static uint8_t isec[512] __attribute__((aligned(4)));
 static uint32_t isec_no;
 static uint16_t *vram;
-static uint32_t est16, est4;
+static uint32_t est16, est4, est_snd;   /* worst recent cost (cycles): a 16- / 4-sector read, one packet's sound */
 static uint32_t q16;              /* VBlanks per frame, Q16 */
 static uint32_t low_sound;        /* sound ring level below which the card is read for the sound first */
 
@@ -172,6 +172,36 @@ static uint32_t key_find(uint32_t frame) {
 }
 
 static void show_text(const char *s, uint32_t vbl) { overlay_show(s, vbl); }
+
+/* "Pause  0:12:34 / 1:58:20": the time of the picture on screen and the video's length. */
+static void show_pause(void) {
+  char t[48], *o = fmt_s(t, "Pause  ");
+  o = fmt_time(o, (uint32_t)((uint64_t)shown_frame * hdr.fps_den / hdr.fps_num));
+  o = fmt_s(o, " / ");
+  fmt_time(o, (uint32_t)((uint64_t)hdr.frames * hdr.fps_den / hdr.fps_num));
+  show_text(t, 0);
+}
+
+/* The D-pad as the picture is seen: turned with the angle (the picture's
+ * right, left, up and down), so Right seeks forward and Up raises the volume
+ * whichever way the GBA is held. */
+static unsigned turn_dpad(unsigned k) {
+#ifdef GBV_NO_TURN_DPAD
+  return k;                                     /* test build: the keys as they are */
+#endif
+  unsigned r = k & KEY_RIGHT, l = k & KEY_LEFT, u = k & KEY_UP, d = k & KEY_DOWN;
+  unsigned out = k & ~(unsigned)(KEY_RIGHT | KEY_LEFT | KEY_UP | KEY_DOWN);
+  switch (angle) {
+  case ANGLE_RIGHT:          /* the picture's top is at the screen's right */
+    return out | (d ? KEY_RIGHT : 0) | (u ? KEY_LEFT : 0) | (r ? KEY_UP : 0) | (l ? KEY_DOWN : 0);
+  case ANGLE_LEFT:           /* its top at the screen's left */
+    return out | (u ? KEY_RIGHT : 0) | (d ? KEY_LEFT : 0) | (l ? KEY_UP : 0) | (r ? KEY_DOWN : 0);
+  case ANGLE_UPSIDE_DOWN:
+    return out | (l ? KEY_RIGHT : 0) | (r ? KEY_LEFT : 0) | (d ? KEY_UP : 0) | (u ? KEY_DOWN : 0);
+  default:
+    return k;
+  }
+}
 
 static uint32_t ms_q24;            /* ms per frame, Q24 (no division per call: these run in the player's tight loop) */
 #define REFRESH_MS_Q24 280896000u     /* ms per refresh, Q24: 280896 / 2^24 s = 16.7427 ms */
@@ -339,10 +369,11 @@ static void show_pending(int on_time) {
     if (av < s->av_min) s->av_min = av;
   }
   audio_pending = 0;
+  shown_frame = pend_frame;
+  subs_now();                                    /* (first, while still in the VBlank: a cue that starts with this
+                                                  * picture changes with it, not a refresh later after the copy) */
   copy_dirty(pend_dirty);
   have_pending = 0;
-  shown_frame = pend_frame;
-  subs_now();
   shown_vbl = vblank_count;
   s->shown_frame = pend_frame;
   s->shown_abs = pend_abs;
@@ -404,7 +435,8 @@ static void seek(int dir) {
   if (seek_step_s >= 60) { o = fmt_u(o, seek_step_s / 60); o = fmt_s(o, " min  "); }
   else { o = fmt_u(o, seek_step_s); o = fmt_s(o, " s  "); }
   fmt_time(o, (uint32_t)((uint64_t)k.frame * hdr.fps_den / hdr.fps_num));
-  show_text(t, 50);
+  if (paused) show_pause();                     /* paused: the time stays on screen */
+  else show_text(t, 50);
 }
 
 /* ---- the picture back after a menu or a screen-off lock ---- */
@@ -460,7 +492,7 @@ static void lock(void) {
     s->locked = 0;
     s->unlocks++;
     s->unlock_vbl = vblank_count;
-    if (paused) show_text("Pause", 0);
+    if (paused) show_pause();
     if (ended) show_text("End", 0);
     return;
   }
@@ -557,14 +589,14 @@ static int open_menu(void) {
   input_reset();
   s->state = st0 == ST_SEEKING ? ST_PLAYING : st0;
   if (!was_paused && !ended) { rebase = audio_pending = 1; s->state = ST_PLAYING; }
-  if (paused) show_text("Pause", 0);
+  if (paused) show_pause();
   if (ended) show_text("End", 0);
   return ACT_NONE;
 }
 
 static int handle_keys(void) {
   volatile struct gbv_stats *s = STATS;
-  unsigned p = input_frame(), k = input_held;
+  unsigned p = turn_dpad(input_frame()), k = turn_dpad(input_held);
 #ifdef GBV_TEST_BUSY
   /* test build: B is a busy stretch of one second (a card stall) */
   if (p & KEY_B) { uint32_t v = vblank_count; while (vblank_count - v < 60) {} s->busy_presses = 0; }
@@ -607,7 +639,7 @@ static int handle_keys(void) {
       audio_stop();
       s->pauses++;
       s->state = ST_PAUSED;
-      show_text("Pause", 0);
+      show_pause();
     } else {
       rebase = audio_pending = 1;
       s->state = ST_PLAYING;
@@ -669,8 +701,19 @@ static void end_of_video(void) {
  * 0: d has come. */
 static int wait_until(uint32_t d, int pending) {
   while ((int32_t)(vblank_count - d) < 0) {
-    demux();
+    /* one packet's sound at a time, when it fits before the picture (at
+     * 32768 Hz one is about a third of a refresh; four at once made the next
+     * subtitle a refresh late, and after the Volume Boost wrote the sound
+     * again, decoding without looking at the time made pictures late) */
     uint32_t left = time_until(d);
+    if (left > est_snd + MARGIN || !audio_queued()) {
+      uint32_t t0 = cycles();
+      if (demux_n(1) == DEMUX_MORE) {
+        uint32_t c = cycles() - t0;
+        est_snd = c > est_snd ? c : est_snd - (est_snd >> 6);
+      }
+      left = time_until(d);
+    }
     unsigned want = 0;
     if (!stream_eof() && stream_free() >= 2048) {
       unsigned to16 = 16u - (unsigned)((st.fpos / 512u) & 15u);
@@ -743,9 +786,13 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
 
   q16 = (uint32_t)(((uint64_t)CPU_HZ * hdr.fps_den << 16) / ((uint64_t)CYCLES_PER_REFRESH * hdr.fps_num));
   ms_q24 = (uint32_t)(((uint64_t)1000u * hdr.fps_den << 24) / hdr.fps_num);
+  /* a third of a second of sound, at most 2/5 of the sound ring (16 KiB is
+   * 0.5 s at 32768 Hz: the read-ahead wants twice this before a start) */
   low_sound = hdr.audio_format ? (CPU_HZ / hdr.audio_reload) / 3 : 0;
+  if (low_sound > (AUDIO_RING - 32u) * 2u / 5u) low_sound = (AUDIO_RING - 32u) * 2u / 5u;
   est16 = 16 * 7000 + 30000;
   est4 = 4 * 7000 + 30000;
+  est_snd = 40000;
   stream_open(&fil, &hdr);
   st.gain = boost_gains[boost_level];
   s->gain = (uint32_t)st.gain;

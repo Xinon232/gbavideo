@@ -25,7 +25,18 @@ DRESULT disk_read(BYTE d, BYTE *buf, LBA_t sector, UINT count) {
   if (d || state) return RES_NOTRDY;
   while (count) {
     unsigned k = count < CHUNK ? count : CHUNK;
+#ifdef GBV_TEST_IME_OFF
+    /* test build: interrupts off for the read and 3 ms longer (a driver
+     * that masks them on a slow card): sound refills are lost */
+    uint16_t ime_saved = R16(REG_IME);
+    R16(REG_IME) = 0;
+    int bad = cart_read(buf, sector, k);
+    for (uint32_t t0 = cycles(); cycles() - t0 < 50000u;) {}
+    R16(REG_IME) = ime_saved;
+    if (bad) return RES_ERROR;
+#else
     if (cart_read(buf, sector, k)) return RES_ERROR;
+#endif
     disk_sectors_read += k;
     buf += 512 * k; sector += k; count -= k;
   }

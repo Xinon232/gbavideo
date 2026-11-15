@@ -1,3 +1,45 @@
+# gbavideo 1.2
+
+## Files
+
+| File | What |
+|---|---|
+| `gbavideo.gba` | The ROM (SuperCard SD, EZ-Flash Omega / Omega DE, EverDrive GBA) |
+| `gbvideo-converter-1.2-windows-x64.zip` | The converter for Windows 10 / 11 (64-bit) |
+| `gbvideo-converter-1.2-linux-x86_64.tar.gz` | The converter for Linux x86-64 (glibc 2.35 or newer) |
+| `ffmpeg-9.0.2-dav1d-1.5.4-source.tar.gz` | The source of the FFmpeg in the converter packages (also inside them) |
+| `gbavideo-full-controls.pdf` | The instruction manual |
+
+## Fixes
+
+- **Sound and picture stay in step.** Two causes of the sound drifting away
+  from the picture (and the subtitles) in long films, worse after seeking:
+  - Player: when interrupts were off for a while during card reads (a card
+    driver, the EZ-Flash Omega's kernel, a slow card), the sound refills
+    that should have come meanwhile were lost and the sound fell behind for
+    good, more with every read. The player now notices lost refills (by the
+    cycle counter) and skips the same samples, so the sound stays in step.
+  - Converter: the sound was taken sample by sample and its timestamps were
+    ignored, so a hole in a film's sound (common after cuts or damaged
+    frames) moved all the rest of it, and a picture that starts later than
+    the sound was put at the start. Now sound and pictures are placed by
+    the source's timestamps (holes filled with silence, a late picture held
+    from the start), and the sound keeps the GBA's exact clock.
+  Measured: a 1-hour film with 40 seeks stays within one picture (50 ms)
+  all the way; a film with a 1-second hole in its sound was 1 s off after
+  it, now within one picture. **Convert your videos again** to get the
+  converter fix.
+- **Better sound.** The converter's default sound rate is now 32768 Hz (was
+  18157 Hz), the GBA sound output's own rate: clearer and without the
+  dullness above 9 kHz. The player turns the sound into the GBA's 8 bits
+  with noise shaping, as gbamp3 does (about 10 dB less hiss below 2 kHz).
+  Older files play as before.
+- **The D-pad turns with the picture.** With Angle 90° right, 90° left or
+  upside down, left / right / up / down are those of the picture as you see
+  it (Right seeks forward, Up raises the Volume Boost).
+- **The time while paused**: "Pause  12:34 / 1:58:20" (the picture's time
+  and the video's length), also after a seek while paused.
+
 # gbavideo 1.1
 
 ## Files

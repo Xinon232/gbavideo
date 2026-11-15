@@ -8,9 +8,14 @@
  * samples, so the sound stays in step with the picture. audio_wr_abs maps
  * ring positions to sound positions, which the player uses to start the
  * sound in step with the picture after a seek or a pause, and to write the
- * ring again when the Volume Boost changes. The handler and everything it
- * touches is in RAM: it runs while the EZ-Flash Omega maps its kernel over
- * the ROM. */
+ * ring again when the Volume Boost changes. A refill interrupt that comes
+ * a whole refill late (interrupts were off that long: a card driver, the
+ * Omega's kernel) means the hardware played on without those samples: the
+ * handler skips them (timed by the cycle counter, timers 2 + 3), so the
+ * sound stays in step with the picture instead of falling behind for good.
+ * The handler and everything it touches is in RAM: it runs while the
+ * EZ-Flash Omega maps its kernel over the ROM. */
+#include <string.h>
 #include "audio.h"
 #include "hw.h"
 #include "stats.h"
@@ -27,10 +32,25 @@ static volatile uint32_t keys_edges;        /* test build: Phase 1's latch */
 #endif
 uint32_t audio_wr_abs;
 static volatile uint32_t audio_on;
+static uint32_t refill_due, refill_period;   /* cycle counter at the next refill; 16 samples of cycles */
 
 IWRAM_CODE void irq_handler(void) {
   unsigned f = R16(REG_IF) & R16(REG_IE);
   if (f & IRQ_TIMER1) {
+    /* refills that never came: timer 1 overflowed again while its interrupt waited */
+    uint32_t now = cycles(), lost = 0;
+    while ((int32_t)(now - refill_due) >= (int32_t)refill_period) { refill_due += refill_period; lost += 16; }
+    refill_due += refill_period;
+#ifdef GBV_NO_REFILL_FIX
+    lost = 0;                                     /* test build: lost refills not made up */
+#endif
+    if (lost) {
+      STATS->refills_lost += lost / 16;
+      STATS->audio_played += lost;
+      uint32_t q = (audio_wr - audio_rd) & ~3u;   /* (the read position stays a multiple of 4) */
+      if (lost <= q) audio_rd += lost;
+      else { audio_debt += lost - q; audio_rd += q; }
+    }
     uint32_t rd = audio_rd;
     if (audio_wr - rd >= 16) {
       const uint32_t *s = (const uint32_t *)(aring + (rd & AMASK));
@@ -96,11 +116,12 @@ IWRAM_CODE void audio_push(const int8_t *s, unsigned n, uint32_t abs_end) {
   }
   uint32_t w = audio_wr;
   if (n > audio_space()) { STATS->audio_dropped += n - audio_space(); n = audio_space(); }
-  for (unsigned i = 0; i < n; i++) {
-    unsigned a = (w + i) & AMASK;
-    aring[a] = s[i];
-    if (a < 16) aring[AUDIO_RING + a] = s[i];
-  }
+  /* two block copies (to the ring's end, then from its start), and the
+   * first 16 samples mirrored behind the end when they were written */
+  unsigned a = w & AMASK, first = AUDIO_RING - a < n ? AUDIO_RING - a : n;
+  memcpy(aring + a, s, first);
+  if (n > first) memcpy(aring, s + first, n - first);
+  if (a < 16 || n > first) memcpy(aring + AUDIO_RING, aring, 16);
   audio_wr = w + n;
   audio_wr_abs = abs_end;
 }
@@ -147,6 +168,8 @@ void audio_start(unsigned reload) {
   R16(REG_TM1CNT) = (uint16_t)-16;
   R16(REG_TM1CNT + 2) = 0x00C4;                 /* cascade, IRQ, on */
   R16(REG_TM0CNT) = (uint16_t)(65536u - reload);
+  refill_period = 16u * reload;
+  refill_due = cycles() + refill_period;        /* the first refill: 16 samples from now */
   R16(REG_TM0CNT + 2) = 0x0080;
   uint16_t ime = R16(REG_IME);
   R16(REG_IME) = 0;

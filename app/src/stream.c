@@ -13,7 +13,7 @@
 
 uint8_t ring[RING_SIZE + GBV_MAX_PACKET] __attribute__((aligned(32)));
 struct stream st;
-static int8_t pcm[2304] __attribute__((aligned(4)));   /* one packet's sound (31536 Hz at 15 fps: 2113) */
+static int8_t pcm[2304] __attribute__((aligned(4)));   /* one packet's sound (32768 Hz at 15 fps: 2195) */
 
 /* The last packets the demuxer did, to write the sound again (Volume Boost). */
 #define HIST 32u
@@ -34,6 +34,7 @@ int stream_seek(const struct gbv_key *k) {
   st.mabs = k->audio_sample;
   st.ad.pred = k->adpcm_pred;
   st.ad.index = k->adpcm_index;
+  st.ad.err = 0;
   st.fpos = k->offset;
   st.error = 0;
   hist_n = 0;
@@ -153,6 +154,6 @@ uint32_t demux_rewind(unsigned ahead) {
   st.ad = hist[i].ad;
   hist_n = hist_n - n + (unsigned)best;     /* demux records them again from this slot */
   STATS->boost_rewinds++;
-  demux();                                  /* the rest follows in the idle time */
+  demux_n(1);                               /* the rest follows in the idle time */
   return from;
 }
