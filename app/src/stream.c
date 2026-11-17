@@ -10,10 +10,12 @@
 #include "audio.h"
 #include "hw.h"
 #include "stats.h"
+#include "gbv_gac.h"
 
 uint8_t ring[RING_SIZE + GBV_MAX_PACKET] __attribute__((aligned(32)));
 struct stream st;
-static int8_t pcm[2304] __attribute__((aligned(4)));   /* one packet's sound (32768 Hz at 15 fps: 2195) */
+static int8_t pcm[2304] __attribute__((aligned(4)));   /* one packet's sound (32768 Hz at 15 fps: 2195): a halves */
+static int8_t pcm_b[2304] __attribute__((aligned(4)));  /* b halves */
 
 /* The last packets the demuxer did, to write the sound again (Volume Boost). */
 #define HIST 32u
@@ -91,8 +93,14 @@ const uint8_t *stream_view(uint32_t pos, unsigned len) {
 
 static void sound_of(const struct gbv_packet *k) {
   const struct gbv_header *h = st.h;
-  if (h->audio_format == GBV_AUDIO_PCM8) gbv_pcm_boost((const int8_t *)k->audio, k->audio_samples, pcm, st.gain);
-  else gbv_adpcm_decode(&st.ad, k->audio, k->audio_samples, pcm, st.gain);
+  uint32_t t0 = cycles();
+  if (h->audio_format == GBV_AUDIO_PCM8) gbv_pcm_boost((const int8_t *)k->audio, k->audio_samples, pcm, pcm_b, st.gain);
+  else if (h->audio_format == GBV_AUDIO_GAC) gbv_gac_decode(k->audio, k->audio_bytes, k->audio_samples, pcm, pcm_b, st.gain, &st.ad.err);
+  else gbv_adpcm_decode(&st.ad, k->audio, k->audio_samples, pcm, pcm_b, st.gain);
+  uint32_t c = cycles() - t0;
+  STATS->snd_packets++;
+  STATS->snd_cycles += c;
+  if (c > STATS->snd_max) STATS->snd_max = c;
 }
 
 int demux_n(unsigned max) {
@@ -112,7 +120,7 @@ int demux_n(unsigned max) {
       p = stream_view(st.mpos, GBV_PKT_HEADER + k.audio_bytes);
       gbv_parse_packet(p, h, &k);
       sound_of(&k);
-      audio_push(pcm, k.audio_samples, st.mabs + k.audio_samples);
+      audio_push(pcm, pcm_b, k.audio_samples, st.mabs + k.audio_samples);
     }
     st.mpos += k.total;
     st.mframe++;

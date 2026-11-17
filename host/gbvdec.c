@@ -1,13 +1,15 @@
 /* Halim Jarrar, 2026. GPL-3.0-or-later.
  * Host decoder for .gbvideo files: the GBA player's decoder (app/src/
- * gbv_decoder.c, built with -DGBV_HOST) and sound decoder on a PC.
+ * gbv_decoder.c, built with -DGBV_HOST) and sound decoder on a PC. Pictures
+ * are written as the GBA shows them: palette indices through the palette.
  *
  *   gbvdec FILE.gbvideo [-o frames.raw] [-f rgb555|rgb24] [-c] [-a audio.raw] [-n N] [-S FRAME] [-q] [-s] [-k]
  *
  * -o writes every decoded frame (240 x 160 as the GBA shows it, letterbox
  * bars black; rgb24 is the GBA's 5-bit colour scaled by 255/31; -c: only
  * the 240 x height picture, without the bars); -a writes the sound as
- * unsigned 8-bit mono at the file's rate (the samples the GBA plays).
+ * signed 16-bit mono (little-endian) at the file's rate: the 9-bit samples
+ * the GBA plays (a + b of DirectSound A and B) times 128.
  * -S FRAME starts like the player after a seek: at the last keyframe at or
  * before FRAME, with the sound position and ADPCM state from the index (the
  * first line printed is "start FRAME AUDIO_SAMPLE"). -n N stops after N
@@ -26,6 +28,7 @@
 #include "gbv_decoder.h"
 #include "gbv_format.h"
 #include "gbv_audio.h"
+#include "gbv_gac.h"
 
 static FILE *f;
 static uint8_t buf[GBV_MAX_PACKET + 64] __attribute__((aligned(4)));
@@ -72,19 +75,20 @@ int main(int argc, char **argv) {
            in, h.major, h.minor, h.height, h.frames, h.fps_num, h.fps_den, h.audio_format, h.audio_rate, h.index_count,
            (unsigned long long)h.data_bytes, h.max_packet);
   FILE *fo = out ? fopen(out, "wb") : 0, *fa = aout ? fopen(aout, "wb") : 0;
-  static uint16_t fb[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
-  static uint16_t shown[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
-  static uint16_t fb2[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));   /* -k: skipping path */
-  static uint16_t shown2[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
+  /* (mode 4: palette indices; the palette of the frame decoded last) */
+  static uint8_t fb[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
+  static uint8_t shown[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
+  static uint8_t fb2[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));   /* -k: skipping path */
+  static uint8_t shown2[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
   uint32_t skipped = 0, compared = 0;
   static uint16_t screen[240 * 160];
   static uint8_t rgb[240 * 160 * 3];
-  static int8_t pcm[65536];
+  static int8_t pcm[65536], pcm_b[65536];
   gbv_dec_init(h.height);
   uint64_t p = h.data_offset, end = h.data_offset + h.data_bytes;
   uint32_t frame = 0, errors = 0, k = 0, decoded = 0;
   uint64_t audio_samples = 0, audio_pos = 0;
-  struct gbv_adpcm ad = {0, 0};
+  struct gbv_adpcm ad = {0, 0, 0};
   if (start >= 0) {
     k = 0;
     while (k + 1 < h.index_count && keys[k + 1].frame <= (uint32_t)start) k++;
@@ -120,9 +124,15 @@ int main(int argc, char **argv) {
     gbv_parse_packet(buf, &h, &pkt);
     if (pkt.kind != GBV_PKT_I && pkt.kind != GBV_PKT_P) { printf("frame %u: bad packet kind %u\n", frame, pkt.kind); errors++; break; }
     if (pkt.audio_samples) {
-      if (h.audio_format == GBV_AUDIO_PCM8) memcpy(pcm, pkt.audio, pkt.audio_samples);
-      else if (h.audio_format == GBV_AUDIO_ADPCM4) gbv_adpcm_decode(&ad, pkt.audio, pkt.audio_samples, pcm, 256);
-      if (fa) for (unsigned i = 0; i < pkt.audio_samples; i++) fputc((uint8_t)(pcm[i] + 128), fa);
+      if (h.audio_format == GBV_AUDIO_PCM8) gbv_pcm_boost((const int8_t *)pkt.audio, pkt.audio_samples, pcm, pcm_b, 256);
+      else if (h.audio_format == GBV_AUDIO_ADPCM4) gbv_adpcm_decode(&ad, pkt.audio, pkt.audio_samples, pcm, pcm_b, 256);
+      else if (h.audio_format == GBV_AUDIO_GAC) gbv_gac_decode(pkt.audio, pkt.audio_bytes, pkt.audio_samples, pcm, pcm_b, 256, &ad.err);
+      if (fa)
+        for (unsigned i = 0; i < pkt.audio_samples; i++) {
+          int v = (pcm[i] + pcm_b[i]) * 128;
+          fputc(v & 255, fa);
+          fputc((v >> 8) & 255, fa);
+        }
       audio_samples += pkt.audio_samples;
       audio_pos += pkt.audio_samples;
     }
@@ -135,20 +145,21 @@ int main(int argc, char **argv) {
         printf("frame %u: decoder used %ld of %u bytes\n", frame, e ? (long)(e - pkt.video) : -1L, pkt.video_bytes);
         errors++;
       }
-      memcpy(shown, fb, GBV_WIDTH * h.height * 2);
+      memcpy(shown, fb, GBV_WIDTH * h.height);
     }
     if (check) {
       if (skippable) skipped++;
       else {
         gbv_dec_frame(pkt.video, fb2, shown2);
-        memcpy(shown2, fb2, GBV_WIDTH * h.height * 2);
+        memcpy(shown2, fb2, GBV_WIDTH * h.height);
         compared++;
-        if (memcmp(fb2, fb, GBV_WIDTH * h.height * 2)) { printf("frame %u: differs when skippable frames are skipped\n", frame); errors++; }
+        if (memcmp(fb2, fb, GBV_WIDTH * h.height)) { printf("frame %u: differs when skippable frames are skipped\n", frame); errors++; }
       }
     }
     if (fo) {
-      memset(screen, 0, sizeof screen);
-      memcpy(screen + (crop ? 0 : h.y_offset * 240), fb, GBV_WIDTH * h.height * 2);
+      memset(screen, 0, sizeof screen);                 /* (the bars: black) */
+      uint16_t *dst = screen + (crop ? 0 : h.y_offset * 240);
+      for (unsigned i = 0; i < GBV_WIDTH * h.height; i++) dst[i] = gbv_palette[fb[i]];
       int npx = crop ? 240 * h.height : 240 * 160;
       if (!strcmp(fmt, "rgb24")) {
         for (int i = 0; i < npx; i++) {

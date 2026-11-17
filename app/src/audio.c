@@ -1,8 +1,11 @@
 /* Halim Jarrar, 2026. GPL-3.0-or-later.
- * DirectSound A playback and the interrupt handler (gbamp3's scheme, as in
+ * DirectSound A + B playback and the interrupt handler (gbamp3's scheme, as in
  * the Phase 0 test ROM): timer 0 runs at the sample rate, timer 1 counts 16
  * of its overflows and raises an interrupt that writes the next 16 samples
- * into FIFO A by CPU (7 FIFO words at most). The ring is filled by the
+ * into FIFO A and FIFO B by CPU (7 FIFO words each at most). 2.0: a sample
+ * is two signed 8-bit halves, one per FIFO, both channels at 100%: their sum
+ * is a 9-bit sample over the whole output range (1.x: FIFO A alone, 8 bits,
+ * half the range). The ring is filled by the
  * demuxer (stream.c). When the ring is short the interrupt plays 16 zeros,
  * counts an underrun and remembers the debt; the demuxer then drops as many
  * samples, so the sound stays in step with the picture. audio_wr_abs maps
@@ -24,6 +27,7 @@
 /* The first 16 samples are mirrored behind the end: the interrupt reads 16
  * samples (4 words) from any multiple of 4, also across the ring's end. */
 static int8_t aring[AUDIO_RING + 16] __attribute__((aligned(4)));
+static int8_t bring[AUDIO_RING + 16] __attribute__((aligned(4)));
 volatile uint32_t audio_wr, audio_rd, audio_debt;
 volatile uint32_t vblank_count;
 volatile uint32_t keys_now, keys_seen;     /* keys at the last VBlank; keys seen down since input_frame (input.c) */
@@ -55,9 +59,12 @@ IWRAM_CODE void irq_handler(void) {
     if (audio_wr - rd >= 16) {
       const uint32_t *s = (const uint32_t *)(aring + (rd & AMASK));
       R32(REG_FIFO_A) = s[0]; R32(REG_FIFO_A) = s[1]; R32(REG_FIFO_A) = s[2]; R32(REG_FIFO_A) = s[3];
+      s = (const uint32_t *)(bring + (rd & AMASK));
+      R32(REG_FIFO_B) = s[0]; R32(REG_FIFO_B) = s[1]; R32(REG_FIFO_B) = s[2]; R32(REG_FIFO_B) = s[3];
       audio_rd = rd + 16;
     } else {
       R32(REG_FIFO_A) = 0; R32(REG_FIFO_A) = 0; R32(REG_FIFO_A) = 0; R32(REG_FIFO_A) = 0;
+      R32(REG_FIFO_B) = 0; R32(REG_FIFO_B) = 0; R32(REG_FIFO_B) = 0; R32(REG_FIFO_B) = 0;
       audio_debt += 16;
       STATS->underruns++;
       STATS->underrun_samples += 16;
@@ -103,7 +110,7 @@ unsigned audio_space(void) { return AUDIO_RING - 32u - (audio_wr - audio_rd); }
 unsigned audio_queued(void) { return audio_wr - audio_rd; }
 uint32_t audio_abs_rd(void) { return audio_wr_abs - (audio_wr - audio_rd); }
 
-IWRAM_CODE void audio_push(const int8_t *s, unsigned n, uint32_t abs_end) {
+IWRAM_CODE void audio_push(const int8_t *s, const int8_t *sb, unsigned n, uint32_t abs_end) {
   unsigned debt = audio_debt;   /* only grows in the IRQ; dropping is safe */
   if (debt) {
     unsigned k = debt < n ? debt : n;
@@ -112,6 +119,7 @@ IWRAM_CODE void audio_push(const int8_t *s, unsigned n, uint32_t abs_end) {
     audio_debt -= k;
     R16(REG_IME) = ime;
     s += k;
+    sb += k;
     n -= k;
   }
   uint32_t w = audio_wr;
@@ -120,8 +128,9 @@ IWRAM_CODE void audio_push(const int8_t *s, unsigned n, uint32_t abs_end) {
    * first 16 samples mirrored behind the end when they were written */
   unsigned a = w & AMASK, first = AUDIO_RING - a < n ? AUDIO_RING - a : n;
   memcpy(aring + a, s, first);
-  if (n > first) memcpy(aring, s + first, n - first);
-  if (a < 16 || n > first) memcpy(aring + AUDIO_RING, aring, 16);
+  memcpy(bring + a, sb, first);
+  if (n > first) { memcpy(aring, s + first, n - first); memcpy(bring, sb + first, n - first); }
+  if (a < 16 || n > first) { memcpy(aring + AUDIO_RING, aring, 16); memcpy(bring + AUDIO_RING, bring, 16); }
   audio_wr = w + n;
   audio_wr_abs = abs_end;
 }
@@ -151,18 +160,20 @@ void audio_start(unsigned reload) {
   if (!reload || audio_on) return;
   R16(REG_SOUNDCNT_X) = 0x0080;                 /* sound on */
   R16(REG_SOUNDCNT_L) = 0;
-  R16(REG_SOUNDCNT_H) = 0x0B0E;                 /* DMG 100%, FIFO A 100%, left + right, timer 0, reset */
+  R16(REG_SOUNDCNT_H) = 0xBB0E;                 /* DMG 100%, FIFO A and B 100%, left + right, timer 0, reset */
   /* 28 samples first (gbamp3: 16 + 12): the interrupt after 16 refills 16,
    * so 12 samples of slack remain and at most 7 words are in the FIFO */
   uint32_t rd = audio_rd;
   for (unsigned j = 0; j < 28; j += 4) {
-    uint32_t v = 0;
+    uint32_t v = 0, w = 0;
     if (audio_wr - rd >= 4) {
-      const int8_t *p = aring + (rd & AMASK);
+      const int8_t *p = aring + (rd & AMASK), *q = bring + (rd & AMASK);
       v = (uint8_t)p[0] | (uint8_t)p[1] << 8 | (uint8_t)p[2] << 16 | (uint32_t)(uint8_t)p[3] << 24;
+      w = (uint8_t)q[0] | (uint8_t)q[1] << 8 | (uint8_t)q[2] << 16 | (uint32_t)(uint8_t)q[3] << 24;
       rd += 4;
     }
     R32(REG_FIFO_A) = v;
+    R32(REG_FIFO_B) = w;
   }
   audio_rd = rd;
   R16(REG_TM1CNT) = (uint16_t)-16;
@@ -193,7 +204,7 @@ void audio_stop(void) {
   R16(REG_TM1CNT + 2) = 0;
   R16(REG_IE) &= (uint16_t)~IRQ_TIMER1;
   R16(REG_IF) = IRQ_TIMER1;
-  R16(REG_SOUNDCNT_H) = 0x0802;                 /* reset FIFO A */
+  R16(REG_SOUNDCNT_H) = 0x8802;                 /* reset FIFO A and B */
   R16(REG_SOUNDCNT_X) = 0;
   R16(REG_IME) = ime;
   audio_on = 0;

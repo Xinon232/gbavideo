@@ -1,9 +1,9 @@
-# gbavideo 1.2
+# gbavideo 2.0
 
 A video player for the Game Boy Advance. It plays videos streamed from the
 SD card of a **SuperCard SD**, **EZ-Flash Omega** (also the Definitive
-Edition) or **EverDrive GBA**: full-screen pictures at 20 frames per second
-(15, 24 or 30 if you like) with mono sound, from cards with FAT32 or exFAT up to
+Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
+(15 or 20 if you like) with mono sound, from cards with FAT32 or exFAT up to
 2 TiB, files larger than 4 GiB included. The videos are converted on a PC
 (Windows or Linux) with the **GBA Video Converter**, which comes with it.
 
@@ -33,8 +33,8 @@ The instruction manual with every screen and key is
 
    | System | Archive | Start |
    |---|---|---|
-   | Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | `gbvideo-converter.exe` |
-   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+   | Windows 10 / 11, 64-bit | `gbvideo-converter-2.0-windows-x64.zip` | `gbvideo-converter.exe` |
+   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-2.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
    Nothing else needs to be installed. Windows may warn the first time
    because the program is not signed (*More info* > *Run anyway*). On Linux,
@@ -63,7 +63,7 @@ The instruction manual with every screen and key is
 The converter's command line does the same as the window:
 
 ```sh
-gbvconv film.mkv film.gbvideo                    # the defaults: 240x160, 20 fps, medium quality
+gbvconv film.mkv film.gbvideo                    # the defaults: 240x160, 24 fps, medium quality
 gbvconv film.mkv film.gbvideo --size 240x136 --quality high
 gbvconv --info film.gbvideo
 ```
@@ -109,7 +109,7 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 1.2, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE)),
+gbavideo 2.0, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE)),
 without any warranty. The video codec is Ausar's GBA Video Player
 (GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); all
 credits and licences are in [`NOTICES.md`](NOTICES.md).

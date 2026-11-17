@@ -1,11 +1,11 @@
-# gbavideo 1.2
+# gbavideo 2.0
 
 ## Instruction manual
 
 gbavideo plays videos on the Game Boy Advance, streamed from the SD card of
 a SuperCard SD, EZ-Flash Omega or EverDrive GBA. You convert your videos on
 a PC (Windows or Linux) into `.gbvideo` files with the GBA Video Converter,
-copy them to the card, and play them with pictures at up to 30 frames per
+copy them to the card, and play them with pictures at up to 24 frames per
 second and mono sound. Bookmarks, `.srt` subtitles, four screen angles, a
 lock and sleep are built in.
 
@@ -37,7 +37,10 @@ screens-list.png 9 A file that cannot be played
 
 If the card cannot be read, gbavideo says so with the cart it found. A file
 that is not a `.gbvideo` of this version is refused with the reason (for
-example "old draft format: convert it again"); A goes back to the list.
+example "old video: convert it again" for a video made for gbavideo 1.x); A
+goes back to the list. Videos of gbavideo 1.x must be converted again with the
+2.0 converter: 2.0 shows them in the GBA's 256-colour mode with two screen
+buffers (no tearing, more time for the picture).
 
 ## The file list
 
@@ -281,8 +284,8 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-2.0-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-2.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -331,13 +334,14 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 |---|---|---|
 | Size | **240x160** (full screen), 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. The wide sizes need less data and leave black bars (or use Widescreen: Zoom). The player never makes it smaller. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
-| Frame rate | 15, **20**, 24, 30 fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5, / 2. 20 fps plays everything on every cart. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV). 30 fps only for easy videos. |
+| Frame rate | 15, 20, **24** fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV); such a film keeps its own rate (23.976 or 24) and speed. 20 fps needs about 9 % less data and suits videos made at 25 or 30 fps. |
 | Quality | Low, **Medium**, High | Higher keeps more detail and makes bigger files. |
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card. |
 | Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
-| Sound format | **IMA ADPCM**, PCM, none | Always mono. ADPCM needs half the data of 8-bit PCM. |
+| Sound format | **GAC**, IMA ADPCM, PCM, none | Always mono. GAC (gbamp3's codec) sounds as clean as ADPCM with about 40 % less data (about 9.3 KiB/s at 32768 Hz); ADPCM needs half the data of 8-bit PCM. |
+| Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker); *even out* also makes quiet speech louder next to loud scenes. |
 | Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | 32768 Hz is the GBA sound output's own rate and sounds clearest; lower rates need less data and sound duller. The GBA plays the sound noise shaped (as gbamp3). |
-| Volume | **0 dB** (−20 to +20) | Louder or softer sound. |
+| Volume | **0 dB** (−20 to +20) | Louder or softer sound (after the level). |
 | Title | the video's name | Stored in the file. |
 | Output | `<name>.gbvideo` next to the video | Or a folder for new files (*Folder…*), or any name (*…*). Existing files are replaced only after a Yes. |
 | Subtitles | **Copy** | A `.srt` with the video's name is copied next to the output with the output's name, so the GBA finds it. |
@@ -363,16 +367,17 @@ gbvconv --info FILE.gbvideo                       what a file holds
 |---|---|
 | `--size` | `240x160`, `240x136`, `240x100` |
 | `--fit` | `bars`, `crop`, `stretch` |
-| `--fps` | `20`, `15`, `24`, `30` |
+| `--fps` | `24`, `20`, `15` |
 | `--quality` | `medium`, `low`, `high` |
 | `--peak-rate KIB` | `104`; `0` = no cap |
 | `--skippable` / `--no-skippable` | on |
-| `--audio` | `adpcm`, `pcm`, `none` |
+| `--audio` | `gac`, `adpcm`, `pcm`, `none` |
+| `--level` | `auto`, `dynamic`, `off` |
 | `--rate HZ` | `32768` |
 | `--gain DB` | `0` |
 | `--title TEXT` | the input's name |
 | `--start S`, `--duration S` | convert a part (seconds) |
-| `--keyint S` | `2`: seconds between keyframes (the seek precision) |
+| `--keyint S` | `4`: the most seconds between keyframes (the seek precision); a GOP that reaches it ends where the picture changes most |
 | `--workers N` | the number of CPU cores |
 | `--stats FILE`, `--quiet` | a JSON summary; no progress line |
 
@@ -400,7 +405,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 1.2
+gbavideo 2.0
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 

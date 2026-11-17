@@ -15,27 +15,13 @@
 #define REG_BLDCNT 0x04000050u
 #define REG_BLDALPHA 0x04000052u
 
-/* ---- the index: EWRAM, IWRAM, and the VRAM after the mode 3 screen ---- */
-#define CUES_EW 2048u
-#define CUES_IW 512u
-#define CUES_VR 640u
-_Static_assert(CUES_EW + CUES_IW + CUES_VR == SUBS_MAX_CUES, "index");
-static struct srt_cue cue_ew[CUES_EW];
-static struct srt_cue cue_iw[CUES_IW] IWRAM_BSS;
-#define CUE_VR ((struct srt_cue *)0x06012C00u)   /* 0x06012C00..0x06013FFF: 5 KiB */
-_Static_assert(0x06012C00u + CUES_VR * 8u == 0x06014000u, "VRAM part of the index");
+/* ---- the index: EWRAM (2.0: its VRAM part went to EWRAM, the second mode
+ * 4 screen buffer uses that VRAM; its IWRAM part too, for the GAC decoder) ---- */
+static struct srt_cue cue_ew[SUBS_MAX_CUES];
 
-static const struct srt_cue *cue_at(unsigned i) {
-  if (i < CUES_EW) return &cue_ew[i];
-  i -= CUES_EW;
-  if (i < CUES_IW) return &cue_iw[i];
-  return &CUE_VR[i - CUES_IW];
-}
+static const struct srt_cue *cue_at(unsigned i) { return &cue_ew[i]; }
 static void cue_put(unsigned i, const struct srt_cue *c) {
-  volatile uint32_t *d;
-  if (i < CUES_EW) d = (volatile uint32_t *)&cue_ew[i];
-  else if (i < CUES_EW + CUES_IW) d = (volatile uint32_t *)&cue_iw[i - CUES_EW];
-  else d = (volatile uint32_t *)&CUE_VR[i - CUES_EW - CUES_IW];
+  volatile uint32_t *d = (volatile uint32_t *)&cue_ew[i];
   d[0] = c->a;
   d[1] = c->b;
 }
@@ -45,7 +31,7 @@ static FIL sfil;
 static DWORD smap[32];
 static int sfil_open;
 static struct srt_src src;
-static unsigned enc, ncues, status = SUBS_NO_FILE;
+static unsigned enc, ncues, found, status = SUBS_NO_FILE;   /* found: timing lines in the file */
 static uint32_t max_dur;
 static char spath[LINK_PATH_MAX];
 static int imported, indexed;
@@ -86,7 +72,7 @@ static void reset_display(void);
 static void build_index(void) {
   volatile struct gbv_stats *s = STATS;
   indexed = 1;
-  ncues = 0;
+  ncues = found = 0;
   reset_display();
   if (!file_open()) { status = SUBS_ERROR; s->sub_status = status; return; }
   struct srt_info info;
@@ -101,6 +87,7 @@ static void build_index(void) {
     max_dur = info.max_dur;
     status = ncues ? SUBS_OK : SUBS_EMPTY;
     s->sub_found = info.found;
+    found = info.found;
   }
   s->sub_build_cycles = cycles() - t;
   s->sub_status = status;
@@ -165,6 +152,7 @@ const char *subs_path(void) { return spath; }
 int subs_imported(void) { return imported; }
 int subs_status(void) { return spath[0] ? status : SUBS_NO_FILE; }
 unsigned subs_cues(void) { return ncues; }
+int subs_cut(void) { return status == SUBS_OK && found > ncues; }
 
 int subs_enabled(void) {
   if (!vrec) return 0;

@@ -40,6 +40,14 @@ with "Halim Jarrar, 2026. GPL-3.0-or-later."
   interrupt, 7 FIFO words) are taken over and rewritten for this player;
   the Volume Boost (`app/src/boost.h`, `boost_table.h`: the gain levels and
   the soft-limiter curve) and the FatFs fast-seek link map follow gbamp3.
+  The **GAC** sound codec is gbamp3's GAC v4: `converter/gac4.py` is
+  gbamp3's `tools/gac4.py` (its optional native helper left out, the LPC
+  orders to choose from a parameter),
+  `app/src/gbv_gac_tables.h` its `gac4_tables.h`, `app/src/gbv_gac_arm.S`
+  its ARM synthesis loop (plus an order-4 loop and a 9-bit output loop
+  written for gbavideo) and `app/src/gbv_gac.c` its subblock decoder,
+  adapted to one block per packet (`converter/gacv.py`); the 9-bit noise
+  shaping on DirectSound A + B follows gbamp3's output.
   No Helix MP3 code is used.
 - **SuperFW font renderer, UTF-8 helpers and font data** by David Guillen
   Fandos, **GPL-3.0-or-later** (`app/vendor/superfw_font`, copied unchanged

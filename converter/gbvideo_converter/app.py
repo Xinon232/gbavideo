@@ -212,8 +212,8 @@ class MainWindow(QMainWindow):
                                 'and cuts the edges, stretch fills it and distorts.')
         f.addRow('Fit:', self.cmb_fit)
         self.cmb_fps = self._combo(core.FPS)
-        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2.5, / 2). 20 is the recommended rate and plays '
-                                'every video; 24 suits films made at 24 fps; 30 plays only easy videos smoothly.')
+        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2.5). 24 (default) keeps every picture of a film '
+                                'made at 24 fps; 20 needs less data and suits videos made at 25 or 30 fps.')
         f.addRow('Frame rate:', self.cmb_fps)
         self.cmb_quality = self._combo(core.QUALITIES)
         self.cmb_quality.setToolTip('Compression quality: higher keeps more detail and makes larger files.')
@@ -235,8 +235,14 @@ class MainWindow(QMainWindow):
         g = QGroupBox('Sound (mono)')
         f = QFormLayout(g)
         self.cmb_audio = self._combo(core.AUDIO)
-        self.cmb_audio.setToolTip('IMA ADPCM needs half the data of PCM at the same rate.')
+        self.cmb_audio.setToolTip('GAC (gbamp3\'s codec) sounds as clean as IMA ADPCM with about 40 % less data. '
+                                  'IMA ADPCM needs half the data of PCM at the same rate.')
         f.addRow('Format:', self.cmb_audio)
+        self.cmb_level = self._combo(core.LEVELS)
+        self.cmb_level.setToolTip('Louder: the sound as loud as it goes without clipping (films are often mixed far '
+                                  'below full volume, too quiet for the GBA speaker). Even out: also quiet speech '
+                                  'louder next to loud scenes.')
+        f.addRow('Level:', self.cmb_level)
         self.cmb_rate = QComboBox()
         for r in core.RATES:
             self.cmb_rate.addItem(f'{r} Hz', r)
@@ -248,7 +254,7 @@ class MainWindow(QMainWindow):
         self.spin_gain.setSingleStep(1)
         self.spin_gain.setDecimals(1)
         self.spin_gain.setSuffix(' dB')
-        self.spin_gain.setToolTip('Makes the sound louder or quieter.')
+        self.spin_gain.setToolTip('Makes the sound louder or quieter (after the level).')
         f.addRow('Volume:', self.spin_gain)
         rv.addWidget(g)
 
@@ -334,7 +340,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.lbl_status)
         outer.addLayout(row)
 
-        for w in (self.cmb_size, self.cmb_fit, self.cmb_fps, self.cmb_quality, self.cmb_audio, self.cmb_rate):
+        for w in (self.cmb_size, self.cmb_fit, self.cmb_fps, self.cmb_quality, self.cmb_audio, self.cmb_level, self.cmb_rate):
             w.currentIndexChanged.connect(self._settings_edited)
         for w in (self.spin_peak, self.spin_gain):
             w.valueChanged.connect(self._settings_edited)
@@ -376,6 +382,15 @@ class MainWindow(QMainWindow):
     def _load_store(self):
         st = self.store
         saved = {k: st.value(f'settings/{k}') for k in core.DEFAULTS if st.value(f'settings/{k}') is not None}
+        try:
+            ver = int(st.value('settings/version', 1))
+        except (TypeError, ValueError):
+            ver = 1
+        if ver < 2:
+            saved.pop('audio', None)          # 2.0: GAC the new default sound format
+        if ver < 3:
+            saved.pop('fps', None)            # 2.0: 24 fps the new default
+
         self.defaults = core.clean_settings(saved)
         self.same_folder = str(st.value('output/same_folder', 'true')).lower() == 'true'
         self.out_folder = st.value('output/folder', '') or ''
@@ -399,6 +414,7 @@ class MainWindow(QMainWindow):
         s = self.current.settings if self.current else self.defaults
         for k, v in s.items():
             st.setValue(f'settings/{k}', v)
+        st.setValue('settings/version', core.SETTINGS_VERSION)
         st.setValue('output/same_folder', 'true' if self.same_folder else 'false')
         st.setValue('output/folder', self.out_folder)
         st.setValue('paths/open', self.last_dir)
@@ -526,7 +542,8 @@ class MainWindow(QMainWindow):
         self._loading = True
         try:
             for w, k in ((self.cmb_size, 'size'), (self.cmb_fit, 'fit'), (self.cmb_fps, 'fps'),
-                         (self.cmb_quality, 'quality'), (self.cmb_audio, 'audio'), (self.cmb_rate, 'rate')):
+                         (self.cmb_quality, 'quality'), (self.cmb_audio, 'audio'), (self.cmb_level, 'level'),
+                         (self.cmb_rate, 'rate')):
                 i = w.findData(s[k])
                 if i < 0 and k == 'rate':
                     w.addItem(f'{s[k]} Hz', s[k])
@@ -544,7 +561,8 @@ class MainWindow(QMainWindow):
         return core.clean_settings(dict(
             size=self.cmb_size.currentData(), fit=self.cmb_fit.currentData(), fps=self.cmb_fps.currentData(),
             quality=self.cmb_quality.currentData(), peak_rate=self.spin_peak.value(), skippable=self.chk_skip.isChecked(),
-            audio=self.cmb_audio.currentData(), rate=self.cmb_rate.currentData(), gain=self.spin_gain.value(),
+            audio=self.cmb_audio.currentData(), level=self.cmb_level.currentData(), rate=self.cmb_rate.currentData(),
+            gain=self.spin_gain.value(),
             copy_srt=self.chk_srt.isChecked()))
 
     def _settings_edited(self, *_):
@@ -569,6 +587,7 @@ class MainWindow(QMainWindow):
         on = self.cmb_audio.currentData() != 'none'
         self.cmb_rate.setEnabled(on and self.thread is None)
         self.spin_gain.setEnabled(on and self.thread is None)
+        self.cmb_level.setEnabled(on and self.thread is None)
 
     def _job_fields_edited(self):
         if self._loading or self.current is None:
@@ -687,8 +706,6 @@ class MainWindow(QMainWindow):
                      f'in any second (peak cap: {cap}); sound {e["audio_kibs"]:.1f} KiB/s.')
         if s['peak_rate'] == 0 or s['peak_rate'] > gbvconv.DEFAULT_PEAK_RATE:
             lines.append('<span style="color:#b06000">Above 104 KiB/s a slow card may make the picture stutter.</span>')
-        if s['fps'] == '30':
-            lines.append('<span style="color:#b06000">30 fps plays smoothly only for easy videos.</span>')
         if self.jobs and len(self.jobs) > 1:
             tot = sum(core.estimate(j.settings, j.duration() or 0)['typical_bytes'] for j in self.jobs)
             lines.append(f'All {len(self.jobs)} videos: about {core.human_bytes(tot)}.')
@@ -987,10 +1004,9 @@ and <i>240x100</i> (2.4:1) are for wide films: they leave black bars on the GBA 
 <i>Widescreen: Zoom</i> setting) and need less data.</p>
 <p><b>Fit</b>: <i>Black bars</i> keeps the whole picture; <i>Crop</i> fills the size and cuts the edges;
 <i>Stretch</i> fills it and distorts.</p>
-<p><b>Frame rate</b>: 15, 20, 24 or 30 pictures per second (the GBA's 59.73 Hz refresh / 4, / 3, / 2.5, / 2).
+<p><b>Frame rate</b>: 15, 20 or 24 pictures per second (the GBA's 59.73 Hz refresh / 4, / 3, / 2.5).
 20 fps is recommended and plays every video. 24 fps keeps the pictures of films made at 24 fps (they are shown
-for 2 and 3 refreshes in turn, as on a TV); very busy scenes may play a little late. 30 fps plays smoothly only
-for easy videos.</p>
+for 2 and 3 refreshes in turn, as on a TV); very busy scenes may play a little late.</p>
 <p><b>Quality</b>: Low, Medium, High. Higher keeps more detail and makes larger files.</p>
 <p><b>Peak rate</b>: the most data the GBA reads in any second (picture, sound and padding).
 104 KiB/s is the default; lower it when playback stutters on a slow card. Busy scenes then lose some detail

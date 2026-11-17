@@ -73,12 +73,24 @@ int play_ring_lost;
 static FIL fil;
 static DWORD linkmap[128];
 static struct gbv_header hdr;
-static uint16_t fb[GBV_WIDTH * GBV_MAX_HEIGHT] __attribute__((aligned(4)));
 static uint8_t isec[512] __attribute__((aligned(4)));
 static uint32_t isec_no;
-static uint16_t *vram;
+/* Mode 4, two screen buffers: the decoder writes the hidden one (which must
+ * first hold the picture on screen: back_stale, the 16-line zones where it
+ * differs, is copied over before each frame) and reads the shown one for
+ * motion compensation; at the picture's VBlank the buffers swap and the
+ * I-frame's palette is loaded. No copy to the screen (mode 3 took 9 ms a
+ * picture), no tearing. */
+#define VRAM8 ((uint8_t *)0x06000000u)
+#define BG_PAL ((volatile uint16_t *)0x05000000u)
+#define DISP_MODE4 (0x0004u | 0x0400u | 0x1000u | 0x0040u)   /* mode 4, BG2, sprites (1D: the overlay and the subtitles) */
+static uint8_t *page[2];           /* the picture (from its top line) in each buffer */
+static unsigned front;             /* the buffer on screen */
+static uint32_t back_stale;
+static uint16_t pal_shown[256];    /* the palette on screen (loaded again after a menu) */
 static uint32_t est16, est4, est_snd;   /* worst recent cost (cycles): a 16- / 4-sector read, one packet's sound */
 static uint32_t q16;              /* VBlanks per frame, Q16 */
+static uint32_t boost_keep;       /* sound kept ahead when Volume Boost writes the ring again */
 static uint32_t low_sound;        /* sound ring level below which the card is read for the sound first */
 
 /* playback position */
@@ -86,7 +98,8 @@ static uint32_t next;             /* frame of the packet at st.dpos */
 static uint32_t dabs;             /* its sound position */
 static uint32_t n0, vbl0;         /* schedule */
 static int rebase, audio_pending, paused, ended, seek_dir, have_pending;
-static uint32_t pend_frame, pend_abs, pend_dirty;
+static uint32_t pend_frame, pend_abs, pend_dirty, pend_skippable;
+static int half_cadence;           /* 2.5 refreshes a picture (24 fps): 3 for even pictures, 2 for odd ones */
 static uint32_t shown_frame, shown_vbl, repeat_at;
 extern void copy_frame(void *dst, const void *src, unsigned bytes);
 extern char __iwram_start[], __iwram_bss_end[], __bss_end[];
@@ -261,15 +274,40 @@ void play_angle(unsigned a) {
 }
 
 /* ---- showing a picture ---- */
-static void copy_dirty(uint32_t dirty) {
+/* The hidden buffer brought up to the shown one where it differs (VRAM to
+ * VRAM: a whole picture is about 2 ms; any time, it is not on screen). */
+static void sync_back(void) {
+  uint32_t dirty = back_stale;
+  back_stale = 0;
+  uint8_t *to = page[front ^ 1];
+  const uint8_t *from = page[front];
   for (unsigned z = 0, rows = hdr.height; z * 16 < rows; z++) {
     if (!(dirty >> z & 1)) continue;
     unsigned z1 = z + 1;
     while (z1 * 16 < rows && (dirty >> z1 & 1)) z1++;
     unsigned y1 = z1 * 16 < rows ? z1 * 16 : rows;
-    copy_frame(vram + z * 16 * 240, fb + z * 16 * 240, (y1 - z * 16) * 240 * 2);
+    copy_frame(to + z * 16 * 240, from + z * 16 * 240, (y1 - z * 16) * 240);
     z = z1;
   }
+}
+
+static void load_palette(void) {
+  if (gbv_palette_new) {
+    for (unsigned i = 0; i < 256; i++) pal_shown[i] = gbv_palette[i];
+    gbv_palette_new = 0;
+  }
+  for (unsigned i = 0; i < 256; i++) BG_PAL[i] = pal_shown[i];
+}
+
+/* The hidden buffer on screen (call it in the VBlank). */
+static void flip(void) {
+  front ^= 1;
+  R16(REG_DISPCNT) = (uint16_t)((R16(REG_DISPCNT) & ~0x0010u) | (front << 4));
+  if (gbv_palette_new) load_palette();
+}
+
+static void clear_pages(void) {
+  for (unsigned i = 0; i < 0x14000u / 4; i++) ((uint32_t *)VRAM8)[i] = 0;   /* both buffers: index 0, black */
 }
 
 static void wait_vblank(void) {
@@ -329,10 +367,13 @@ static int decode_packet(const struct gbv_packet *k0) {
   gbv_parse_packet(stream_view(st.dpos, k0->total), &hdr, &k);
   if ((int32_t)(st.mpos - st.dpos) <= 0) demux_drop(st.dpos, next, k.total);   /* sound ring full */
   uint32_t t = cycles();
-  gbv_dec_frame(k.video, fb, vram);
+  sync_back();
+  gbv_dec_frame(k.video, page[front ^ 1], page[front]);
   t = cycles() - t;
   if (t > STATS->decode_max) STATS->decode_max = t;
   pend_dirty = gbv_dirty;
+  back_stale = gbv_dirty;                        /* (the hidden buffer now differs there, shown or not) */
+  pend_skippable = k.flags & GBV_PKT_SKIPPABLE;
   pend_frame = next;
   pend_abs = dabs;
   have_pending = 1;
@@ -370,9 +411,10 @@ static void show_pending(int on_time) {
   }
   audio_pending = 0;
   shown_frame = pend_frame;
-  subs_now();                                    /* (first, while still in the VBlank: a cue that starts with this
-                                                  * picture changes with it, not a refresh later after the copy) */
-  copy_dirty(pend_dirty);
+  /* a late picture waits for the next VBlank (the buffers swap only there: no tearing) */
+  if (R16(REG_VCOUNT) < 160) { uint32_t v = vblank_count; while (vblank_count == v) halt(); }
+  flip();
+  subs_now();
   have_pending = 0;
   shown_vbl = vblank_count;
   s->shown_frame = pend_frame;
@@ -421,8 +463,7 @@ static void seek(int dir) {
   if (!packet_at_dpos(&p)) return;
   decode_packet(&p);
   wait_vblank();
-  pend_dirty = ~0u;
-  copy_dirty(pend_dirty);
+  flip();
   have_pending = 0;
   shown_frame = pend_frame;
   shown_vbl = vblank_count;
@@ -441,20 +482,19 @@ static void seek(int dir) {
 
 /* ---- the picture back after a menu or a screen-off lock ---- */
 static void display_on(void) {
-  R16(REG_DISPCNT) = 0x0403 | 0x1000 | 0x0040;   /* mode 3, BG2, sprites (1D) for the overlay and the subtitles */
+  R16(REG_DISPCNT) = (uint16_t)(DISP_MODE4 | front << 4);
   subs_display();
   play_view(hdr.picture_height, (int)widescreen_zoom, angle);
 }
 
-/* VRAM again from the frame buffer (it holds the picture on screen). */
+/* The picture again after a menu (resync_stream decoded it), with its palette. */
 static void picture_back(void) {
-  for (unsigned i = 0; i < 240 * 160; i++) VRAM[i] = 0;
-  copy_frame(vram, fb, hdr.height * 240 * 2);
+  load_palette();
   display_on();
 }
 
 /* A decoded picture not shown yet becomes the one on screen (the menu
- * covers the screen; after it the frame buffer is shown). */
+ * covers the screen; after it that picture is decoded again and shown). */
 static void promote_pending(void) {
   if (!have_pending) return;
   have_pending = 0;
@@ -503,7 +543,7 @@ static void lock(void) {
   }
   if (locked == LOCK_OFF) {
     overlay_hide();
-    R16(REG_DISPCNT) = 0x0003 | 0x1000 | 0x0040;   /* BG2 off: the black backdrop (messages after the unlock still show) */
+    R16(REG_DISPCNT) = (uint16_t)((DISP_MODE4 & ~0x0400u) | front << 4);   /* BG2 off: the black backdrop (messages after the unlock still show) */
     have_pending = 0;                           /* (a decoded picture is not shown) */
     subs_visible(0);
     screen_off = 1;
@@ -546,13 +586,16 @@ static void resync_stream(void) {
   play_ring_lost = 0;
   s->resyncs++;
   if (!restart(key_find(target), &k)) { st.error = 97; return; }
-  R16(REG_DISPCNT) = 0x0083;                     /* (forced blank) */
-  for (unsigned i = 0; i < 240 * 160; i++) VRAM[i] = 0;
+  R16(REG_DISPCNT) = 0x0080;                     /* (forced blank) */
+  clear_pages();
+  back_stale = 0;
   while (next <= target) {
     struct gbv_packet p;
     if (!packet_at_dpos(&p)) break;
+    /* (a skippable picture before the target: nothing depends on it) */
+    if ((p.flags & GBV_PKT_SKIPPABLE) && next < target) { pass_packet(&p); continue; }
     decode_packet(&p);
-    copy_dirty(pend_dirty);
+    front ^= 1;                                  /* (blank: the buffers swap at once) */
   }
   have_pending = 0;
   shown_frame = pend_frame;
@@ -579,13 +622,13 @@ static int open_menu(void) {
   STATS->screen = SCR_PLAYBACK;
   if (r == MENU_LIST_SAVE) { play_bookmark(); return ACT_QUIT; }
   if (r == MENU_LIST_NOSAVE) return ACT_QUIT;
-  if (play_ring_lost) resync_stream();
+  resync_stream();                               /* (the menu drew over both screen buffers) */
   picture_back();
   subs_redraw(frame_ms(shown_frame));
   if (subs_enabled() && subs_status() != SUBS_OK) {
     static const char *const why[4] = {"No subtitle file", "", "No subtitles in the file", "Cannot read the subtitles"};
     show_text(why[subs_status()], 120);
-  }
+  } else if (subs_enabled() && subs_cut()) show_text("Subtitles: only the first 3200 lines", 120);
   input_reset();
   s->state = st0 == ST_SEEKING ? ST_PLAYING : st0;
   if (!was_paused && !ended) { rebase = audio_pending = 1; s->state = ST_PLAYING; }
@@ -627,7 +670,7 @@ static int handle_keys(void) {
 #ifdef GBV_NO_BOOST_REWIND
       s->boost_abs = audio_wr_abs;
 #else
-      s->boost_abs = demux_rewind(128);
+      s->boost_abs = demux_rewind(boost_keep);      /* (the sound already in the ring for the next 33 ms stays) */
 #endif
     }
     static const char *const lv[BOOST_LEVELS] = {"Volume Boost off", "Volume Boost +3 dB", "Volume Boost +6 dB", "Volume Boost +9 dB"};
@@ -785,10 +828,12 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
   for (unsigned i = 0; i < 63; i++) s->file[i] = path[i];
 
   q16 = (uint32_t)(((uint64_t)CPU_HZ * hdr.fps_den << 16) / ((uint64_t)CYCLES_PER_REFRESH * hdr.fps_num));
+  half_cadence = (q16 & 0xFFFFu) == 0x8000u;
   ms_q24 = (uint32_t)(((uint64_t)1000u * hdr.fps_den << 24) / hdr.fps_num);
   /* a third of a second of sound, at most 2/5 of the sound ring (16 KiB is
    * 0.5 s at 32768 Hz: the read-ahead wants twice this before a start) */
   low_sound = hdr.audio_format ? (CPU_HZ / hdr.audio_reload) / 3 : 0;
+  boost_keep = hdr.audio_format ? (CPU_HZ / hdr.audio_reload) / 30 : 0;   /* 33 ms (128 samples left a heavy picture's decode without sound) */
   if (low_sound > (AUDIO_RING - 32u) * 2u / 5u) low_sound = (AUDIO_RING - 32u) * 2u / 5u;
   est16 = 16 * 7000 + 30000;
   est4 = 4 * 7000 + 30000;
@@ -797,9 +842,14 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
   st.gain = boost_gains[boost_level];
   s->gain = (uint32_t)st.gain;
   gbv_dec_init(hdr.height);
-  vram = VRAM + hdr.y_offset * 240;
-  for (unsigned i = 0; i < 240 * 160; i++) VRAM[i] = 0;
-  for (unsigned i = 0; i < GBV_WIDTH * hdr.height; i++) fb[i] = 0;
+  page[0] = VRAM8 + hdr.y_offset * 240;
+  page[1] = VRAM8 + 0xA000u + hdr.y_offset * 240;
+  front = 0;
+  back_stale = 0;
+  clear_pages();
+  for (unsigned i = 0; i < 256; i++) pal_shown[i] = 0;
+  gbv_palette_new = 0;
+  load_palette();
   overlay_init();
   play_angle(rec ? rec->angle : 0);
   display_on();
@@ -816,6 +866,7 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
   shown_frame = k0.frame;
   prefill();
   subs_jump(frame_ms(shown_frame), 1);
+  if (subs_enabled() && subs_cut()) show_text("Subtitles: only the first 3200 lines", 120);
   s->start_vbl = vblank_count;
 
   for (;;) {
@@ -839,6 +890,10 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
         end_of_video();                          /* the data ended early */
         continue;
       }
+      /* 24 fps: the schedule starts on an even picture, so the I- and reference
+       * frames (even, the converter places them so) keep the 3-refresh slots
+       * after a pause too: an odd skippable one there is passed */
+      if (rebase && half_cadence && (next & 1) && (k.flags & GBV_PKT_SKIPPABLE) && !screen_off) { pass_packet(&k); continue; }
       if (rebase) { n0 = next; vbl0 = vblank_count + 1; }
       /* screen off (lock): the packets are passed when they are due, the
        * sound plays; after the unlock the next I-frame brings the picture back */
@@ -855,11 +910,13 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
         screen_off = resync = 0;
         s->resync_frame = next;
         decode_packet(&k);
+        /* the subtitle of this picture ready before it shows (the screen is still blank) */
+        subs_visible(1);
+        subs_jump(frame_ms(pend_frame), 1);
         int w = wait_until(due(pend_frame), 1);
         if (w > 0) break;
         display_on();
         s->screen_off = 0;
-        subs_visible(1);                         /* (prepared like the next text, shown when drawn) */
         if (w < 0) continue;
         show_pending(1);
         show_text("Unlocked", 60);
@@ -901,6 +958,7 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
       if (ahead < s->ring_min && !stream_eof()) s->ring_min = ahead;
       decode_packet(&k);
     }
+    if (rebase && half_cadence && (pend_frame & 1) && pend_skippable) { have_pending = 0; continue; }   /* (as above; decoded before a pause) */
     if (rebase) { n0 = pend_frame; vbl0 = vblank_count + 1; rebase = 0; }
     /* until the picture is due: sound, then card reads that fit, else sleep */
     uint32_t d = due(pend_frame);

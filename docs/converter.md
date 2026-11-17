@@ -85,13 +85,14 @@ videos added later) back to the defaults in bold below.
 |---|---|---|
 | Size | **240x160**, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the whole width. The wide sizes leave black bars on the GBA (or fill the screen with the player's *Widescreen: Zoom*) and need less data. Never reduced by the player. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
-| Frame rate | 15, **20**, 24, 30 fps | The GBA's 59.73 Hz refresh / 4, / 3, / 2.5, / 2. 20 fps is what every video plays at on every cart. 24 fps (23.89) keeps every picture of a film made at 24 fps, each shown for 2 and 3 refreshes in turn. 30 fps only for easy videos. |
+| Frame rate | 15, 20, **24** fps | The GBA's 59.73 Hz refresh / 4, / 3, / 2.5. 24 fps (the default since 2.0) keeps every picture of a film made at 23.976 or 24 fps at its own rate and speed, each shown for 2 or 3 refreshes (about once in 5 s a picture is a refresh shorter); other sources get 23.89 (2.5 refreshes; `--gba-24`: 23.89 also for films, a picture left out every 12 / 9 s). 20 fps needs about 9 % less data and suits videos made at 25 or 30 fps. (30 fps was dropped in 1.3: it played smoothly only for easy videos.) |
 | Quality | Low, **Medium**, High | Compression: higher keeps more detail and makes bigger files. |
 | Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding together). Lower it if playback stutters on a slow card; a busy scene then loses detail for a moment. |
 | Skippable frames | **on** | Every second frame may be skipped by the player when it falls behind (player setting *Frame rate: Auto / Half*). About 20 % bigger files. |
-| Sound format | **IMA ADPCM**, PCM, none | Always mono. ADPCM (4 bits per sample) needs half the data of 8-bit PCM. |
+| Sound format | **GAC**, IMA ADPCM, PCM, none | Always mono. GAC (gbamp3's codec: prediction and Huffman codes) sounds as clean as ADPCM with about 40 % less data (about 9.3 KiB/s at 32768 Hz); ADPCM (4 bits per sample) needs half the data of 8-bit PCM. |
+| Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (its loudest 1/10000 at 90 %, at most 20 dB louder; the rare higher peaks rounded off by a soft limiter); *even out* first evens out quiet and loud passages (ffmpeg dynaudnorm). Films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker. |
 | Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | Rates the GBA's timer makes exactly. 32768 Hz is the GBA sound output's own rate and the clearest; lower rates need less data. The sound and the pictures are placed by the source's timestamps (a hole in the sound is filled with silence, a picture that starts late is held from the start), so long films stay in step. |
-| Volume | **0 dB** (−20 … +20) | Louder or quieter sound. |
+| Volume | **0 dB** (−20 … +20) | Louder or quieter sound (after the level). |
 | Title | the video's name | Stored in the file. |
 | Output | `<video name>.gbvideo` next to the video | Or a folder of your choice for new videos (*New files*), or any file name (…). |
 | Subtitles | **copy** | A `.srt` with the video's name (any case) is copied next to the output as `<output name>.srt`. The GBA reads `.srt` files as they are (UTF-8, UTF-16, Windows code pages); nothing is converted. |
@@ -115,15 +116,19 @@ gbvconv --info film.gbvideo                         # what a file holds
 |---|---|
 | `--size 240x160 / 240x136 / 240x100` | Size |
 | `--fit bars / crop / stretch` | Fit |
-| `--fps 15 / 20 / 24 / 30` | Frame rate |
+| `--fps 15 / 20 / 24` | Frame rate (at most 24) |
+| `--gba-24` | At 24 fps: 23.89 also for a 23.976 / 24 fps film (a picture left out every 12 / 9 s) |
 | `--quality low / medium / high` | Quality |
 | `--peak-rate KIB` (0 = no cap) | Peak rate |
 | `--skippable` / `--no-skippable` | Skippable frames |
-| `--audio adpcm / pcm / none`, `--rate HZ`, `--gain DB` | Sound |
+| `--audio gac / adpcm / pcm / none`, `--rate HZ`, `--level auto / dynamic / off`, `--gain DB` | Sound |
 | `--title TEXT` | Title |
 | `--start S`, `--duration S` | Trim |
 | `--workers N` | CPU cores |
-| `--keyint S`, `--scene`, `--threshold`, `--codebook`, `--filter` … | (command line only: keyframe interval, scene cuts, encoder details) |
+| `--keyint S` | Longest GOP in seconds (default 4): a GOP that reaches it ends where the picture changes most in its second half (an I-frame in the middle of a quiet shot flickers) |
+| `--keep-codebook F` | A GOP in the middle of a shot keeps the codebook of the one before when it fits within F more error (default 0.5): the shot is drawn the same way across the I-frame |
+| `--warm-codebook F`, `--converge S` | Else a new codebook grown from the old one (within F, default 0.05); the last S seconds (default 0.7) before such an I-frame move the picture to what it draws, as far as the peak rate allows |
+| `--scene`, `--threshold`, `--codebook`, `--filter` … | (command line only: scene cuts, encoder details) |
 
 It shows the progress on a terminal and ends with a summary line (size,
 KiB/s, peak, frames, frames per second); `--stats FILE` writes a JSON

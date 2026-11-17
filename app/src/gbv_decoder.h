@@ -4,8 +4,10 @@
  * (GPL-3.0, used with the author's permission; see NOTICES.md). The same file
  * builds for the GBA (IWRAM, ARM) and for the host (host/gbvdec.c).
  *
- * Bitstream (unchanged from Ausar's player, see docs/gbvideo-format.md):
- * YUV 4:2:0 2x2-block vector quantisation, 255-entry codebook per I-frame,
+ * Bitstream (Ausar's player's, see docs/gbvideo-format.md; video mode 1 since
+ * gbavideo 2.0): 2x2-block vector quantisation, 255-entry codebook per I-frame
+ * whose entries are 4 indices into the I-frame's 256-colour palette (GBA mode
+ * 4: 8-bit pixels, two screen buffers; Ausar's were YUV 4:2:0 RGB555),
  * 4x4 macroblocks with the colour-block marker 0xFF, P-frames with
  * motion-compensation strips, zone bitmaps and 4/6/8-bit codebook segments.
  *
@@ -25,18 +27,26 @@
 #define GBV_FRAME_P 0x01
 #define GBV_COLOR_MARKER 0xFF
 #define GBV_CODEBOOK_ENTRIES 256
-#define GBV_CODEBOOK_BYTES (GBV_CODEBOOK_ENTRIES * 6)
+#define GBV_CODEBOOK_BYTES (256 * 2 + GBV_CODEBOOK_ENTRIES * 4)   /* the palette, then the entries */
 
 /* Sets the frame height (multiple of 8, 8..160) and builds the tables. */
 void gbv_dec_init(unsigned height);
 
-/* Decodes one frame into fb (GBV_WIDTH x height RGB555, 4-byte aligned).
- * prev is the previous frame as displayed (motion-compensation source; on
- * the GBA the visible VRAM). Returns the end of the data that was used. */
-const uint8_t *gbv_dec_frame(const uint8_t *src, uint16_t *fb, const uint16_t *prev);
+/* Decodes one frame into fb (GBV_WIDTH x height palette indices, 4-byte
+ * aligned; on the GBA the hidden mode 4 screen buffer, which must hold the
+ * previous frame first). prev is the previous frame as displayed (the
+ * motion-compensation source; on the GBA the visible buffer). Returns the end
+ * of the data that was used. 16-bit and 32-bit writes only. */
+const uint8_t *gbv_dec_frame(const uint8_t *src, uint8_t *fb, const uint8_t *prev);
+
+/* The palette of the last I-frame (RGB555); gbv_palette_new is set by an
+ * I-frame (the player clears it when it shows that frame's palette). */
+extern uint16_t gbv_palette[256];
+extern int gbv_palette_new;
 
 /* After gbv_dec_frame: bit z set when lines 16z..16z+15 changed (all set
- * after an I-frame). The player copies only those lines to the screen. */
+ * after an I-frame). The player brings only those lines of the other screen
+ * buffer up to date before the next frame. */
 extern uint32_t gbv_dirty;
 
 #endif

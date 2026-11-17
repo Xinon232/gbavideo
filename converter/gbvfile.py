@@ -9,9 +9,10 @@ import struct
 MAGIC = b'GBVIDEO\0'
 FORMAT_MAJOR, FORMAT_MINOR = 1, 0
 SECTOR = 512
-VIDEO_MODE_VQ = 0          # Ausar's VQ codec; later modes (raw, lossless raw...) get other numbers
+VIDEO_MODE_VQ = 0          # Ausar's VQ codec, RGB555 (GBA mode 3): gbavideo 1.0-1.3; refused since 2.0
+VIDEO_MODE_VQ8 = 1         # the same VQ, 256-colour palette per I-frame (GBA mode 4, two screen buffers): 2.0
 FLAG_SKIPPABLE = 1         # header flags: odd frames of each GOP are not references
-AUDIO_NONE, AUDIO_PCM8, AUDIO_ADPCM4 = 0, 1, 2
+AUDIO_NONE, AUDIO_PCM8, AUDIO_ADPCM4, AUDIO_GAC = 0, 1, 2, 3   # GAC: 2.0, gbamp3's GAC v4, one block per packet
 PKT_PAD, PKT_I, PKT_P = 0, 1, 2
 PKT_SKIPPABLE = 1
 PKT_HEADER = 8
@@ -79,13 +80,15 @@ def parse_header(b, file_size=None):
     h['title'] = b[TITLE_AT:TITLE_AT + TITLE_LEN].split(b'\0')[0].decode('utf-8', 'replace')
     if h['major'] != FORMAT_MAJOR:
         raise FormatError(f'unsupported format version {h["major"]}.{h["minor"]} (this reads {FORMAT_MAJOR}.x)')
-    if h['video_mode'] != VIDEO_MODE_VQ:
+    if h['video_mode'] == VIDEO_MODE_VQ:
+        raise FormatError('old video mode (gbavideo 1.x, 32768 colours): convert it again')
+    if h['video_mode'] != VIDEO_MODE_VQ8:
         raise FormatError(f'unsupported video mode {h["video_mode"]}')
     if h['width'] != 240 or not 8 <= h['height'] <= 160 or h['height'] % 8:
         raise FormatError('unsupported picture size')
     if not h['fps_num'] or not h['fps_den'] or not h['frames']:
         raise FormatError('bad frame rate or count')
-    if h['audio_format'] > AUDIO_ADPCM4:
+    if h['audio_format'] > AUDIO_GAC:
         raise FormatError('unsupported audio')
     if h['max_packet'] > MAX_PACKET:
         raise FormatError('packets too large')
@@ -129,8 +132,11 @@ def packets(path, h, start=None, count=None):
             if hd[0] == PKT_PAD:
                 pos = (pos + SECTOR) & ~(SECTOR - 1)
                 continue
-            kind, flags, ns, vb = struct.unpack('<BBHI', hd)
-            ab = audio_bytes(h['audio_format'], ns)
+            if h['audio_format'] == AUDIO_GAC:        # u16 video bytes, u16 sound bytes
+                kind, flags, ns, vb, ab = struct.unpack('<BBHHH', hd)
+            else:
+                kind, flags, ns, vb = struct.unpack('<BBHI', hd)
+                ab = audio_bytes(h['audio_format'], ns)
             body = f.read(pad4(ab) + pad4(vb))
             yield pos, kind, flags, ns, body[:ab], body[pad4(ab):pad4(ab) + vb]
             pos += PKT_HEADER + pad4(ab) + pad4(vb)

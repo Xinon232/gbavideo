@@ -40,7 +40,7 @@ GBASD = ['-DGBASD_SC_FAST_FN=__attribute__((section(".iwram.sc"),noinline,noclon
          '-DGBASD_SC_CRC7_FN=__attribute__((section(".iwram.sc"),noinline,noclone))',
          '-DGBASD_SC_CRC16_FN=__attribute__((section(".ewram.sc"),target("arm"),noinline))',
          '-DGBASD_SC_CMD_IN_IWRAM', '-DGBASD_SC_WRITE_IN_EWRAM']
-ARM = {'gbv_decoder', 'gbv_audio', 'audio', 'copy', 'start'}   # whole file as ARM code (IWRAM)
+ARM = {'gbv_decoder', 'gbv_audio', 'gbv_gac', 'audio', 'copy', 'start'}   # whole file as ARM code (IWRAM)
 
 
 def run(cmd, **kw):

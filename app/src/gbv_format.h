@@ -13,13 +13,15 @@
 #define GBV_AUDIO_NONE 0
 #define GBV_AUDIO_PCM8 1
 #define GBV_AUDIO_ADPCM4 2
+#define GBV_AUDIO_GAC 3        /* 2.0: gbamp3's GAC v4, one block per packet (gbv_gac.c); the packet header holds its length */
 #define GBV_PKT_PAD 0
 #define GBV_PKT_I 1
 #define GBV_PKT_P 2
 #define GBV_PKT_HEADER 8
 #define GBV_MAX_PACKET 16384
 #define GBV_INDEX_ENTRY 32
-#define GBV_MODE_VQ 0          /* video mode: Ausar's VQ codec (the only one so far) */
+#define GBV_MODE_VQ 0       /* gbavideo 1.x: RGB555 codebook (mode 3); refused since 2.0 */
+#define GBV_MODE_VQ8 1      /* 2.0: 256-colour palette per I-frame, mode 4 */
 #define GBV_FLAG_SKIPPABLE 1   /* header flags: odd frames of each GOP are not references */
 #define GBV_PKT_SKIPPABLE 1    /* packet flags (byte 1) */
 
@@ -81,10 +83,11 @@ static inline const char *gbv_parse_header(const uint8_t *s, uint64_t file_size,
   h->encoder[32] = 0;
   for (int i = 0; i < 128; i++) h->title[i] = (char)s[128 + i];
   h->title[128] = 0;
-  if (h->video_mode != GBV_MODE_VQ) return "unsupported video mode";
+  if (h->video_mode == GBV_MODE_VQ) return "old video: convert it again";
+  if (h->video_mode != GBV_MODE_VQ8) return "unsupported video mode";
   if (h->width != 240 || h->height < 8 || h->height > 160 || (h->height & 7)) return "unsupported picture size";
   if (!h->fps_num || !h->fps_den || !h->frames) return "bad frame rate or count";
-  if (h->audio_format > GBV_AUDIO_ADPCM4) return "unsupported sound format";
+  if (h->audio_format > GBV_AUDIO_GAC) return "unsupported sound format";
   if (h->audio_format && (h->audio_reload < 256 || h->audio_reload > 65535)) return "bad sound rate";
   if (h->max_packet > GBV_MAX_PACKET) return "packets too large";
   if (h->picture_height > h->height) return "bad picture height";
@@ -111,8 +114,13 @@ static inline void gbv_parse_packet(const uint8_t *p, const struct gbv_header *h
   k->kind = p[0];
   k->flags = p[1];
   k->audio_samples = gbv_rd16(p + 2);
-  k->video_bytes = gbv_rd32(p + 4);
-  k->audio_bytes = gbv_audio_bytes(h->audio_format, k->audio_samples);
+  if (h->audio_format == GBV_AUDIO_GAC) {          /* u16 video bytes, u16 sound bytes */
+    k->video_bytes = gbv_rd16(p + 4);
+    k->audio_bytes = gbv_rd16(p + 6);
+  } else {
+    k->video_bytes = gbv_rd32(p + 4);
+    k->audio_bytes = gbv_audio_bytes(h->audio_format, k->audio_samples);
+  }
   k->audio = p + GBV_PKT_HEADER;
   k->video = k->audio + ((k->audio_bytes + 3) & ~3u);
   k->total = GBV_PKT_HEADER + ((k->audio_bytes + 3) & ~3u) + ((k->video_bytes + 3) & ~3u);

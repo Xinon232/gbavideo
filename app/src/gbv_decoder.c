@@ -1,5 +1,5 @@
 /* Halim Jarrar, 2026. GPL-3.0-or-later.
- * .gbvideo frame decoder, a C port of Ausar's GBA Video Player decoder
+ * .gbvideo frame decoder (mode 4: 8-bit palette pixels), a C port of Ausar's GBA Video Player decoder
  * (video_decoder.cpp, bit_reader.h; GPL-3.0, used with the author's
  * permission). See gbv_decoder.h for what changed. */
 #include "gbv_decoder.h"
@@ -24,12 +24,15 @@ static inline void mc_row(uint16_t *dst, const uint16_t *src, unsigned halfwords
 #endif
 
 #define W GBV_WIDTH
-/* RGB555 codebook: word 0 = top row (left | right << 16), word 1 = bottom row. */
-static FASTDATA uint32_t cbook[GBV_CODEBOOK_ENTRIES][2];
+/* Mode 4: per codebook entry its 2x2 palette indices, low half the top row
+ * (left | right << 8), high half the bottom row. */
+static FASTDATA uint32_t cbook[GBV_CODEBOOK_ENTRIES];
 static FASTDATA uint16_t zone_off[240];   /* 4x4 block in a 16-line zone -> pixel offset */
 static FASTDATA uint16_t mzone_off[240];  /* 8x8 block in a 64-line zone -> pixel offset */
 static unsigned rows4;                    /* 4x4 block rows */
 uint32_t gbv_dirty;
+uint16_t gbv_palette[256];
+int gbv_palette_new;
 
 void gbv_dec_init(unsigned height) {
   rows4 = height / 4;
@@ -39,45 +42,35 @@ void gbv_dec_init(unsigned height) {
   }
 }
 
-static inline unsigned clip5(int v) { return v <= 0 ? 0 : v >= 255 ? 31 : (unsigned)v >> 3; }
-
-/* YUV420 2x2 entry (y00 y01 y10 y11 cb cr) to RGB555 with Ausar's matrix:
- * R = Y + 2Cr, G = Y - (Cb >> 1) - Cr, B = Y + 2Cb. */
-static CODE void load_codebook(const uint8_t *s) {
-  for (unsigned i = 0; i < GBV_CODEBOOK_ENTRIES; i++, s += 6) {
-    int cb = (int8_t)s[4], cr = (int8_t)s[5];
-    int dr = cr * 2, dg = (cb >> 1) + cr, db = cb * 2;
-    uint32_t p[4];
-    for (unsigned k = 0; k < 4; k++) {
-      int y = s[k];
-      p[k] = clip5(y + dr) | clip5(y - dg) << 5 | clip5(y + db) << 10;
-    }
-    cbook[i][0] = p[0] | p[1] << 16;
-    cbook[i][1] = p[2] | p[3] << 16;
-  }
+/* The I-frame's palette (256 RGB555) and its codebook (4 palette indices per entry). */
+static CODE const uint8_t *load_codebook(const uint8_t *s) {
+  for (unsigned i = 0; i < 256; i++, s += 2) gbv_palette[i] = (uint16_t)(s[0] | s[1] << 8);
+  gbv_palette_new = 1;
+  for (unsigned i = 0; i < GBV_CODEBOOK_ENTRIES; i++, s += 4)
+    cbook[i] = (uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24;
+  return s;
 }
 
-static inline void put2x2(uint16_t *d, const uint32_t *e) {
-  *(uint32_t *)d = e[0];
-  *(uint32_t *)(d + W) = e[1];
+/* (16-bit writes only: the GBA's VRAM ignores 8-bit ones in bitmap modes) */
+static inline void put2x2(uint8_t *d, uint32_t e) {
+  *(uint16_t *)d = (uint16_t)e;
+  *(uint16_t *)(d + W) = (uint16_t)(e >> 16);
 }
 
-/* Colour block: the 2x2 entry upsampled to 4x4. */
-static inline void put_color(uint16_t *d, const uint32_t *e) {
-  uint32_t c1 = e[0] & 0xFFFF, c2 = e[0] >> 16, c3 = e[1] & 0xFFFF, c4 = e[1] >> 16;
-  uint32_t a = c1 | c1 << 16, b = c2 | c2 << 16, c = c3 | c3 << 16, f = c4 | c4 << 16;
-  uint32_t *r = (uint32_t *)d;
-  r[0] = a; r[1] = b; r += W / 2;
-  r[0] = a; r[1] = b; r += W / 2;
-  r[0] = c; r[1] = f; r += W / 2;
-  r[0] = c; r[1] = f;
+/* Colour block: the 2x2 entry upsampled to 4x4 (d is 4-byte aligned). */
+static inline void put_color(uint8_t *d, uint32_t e) {
+  uint32_t p0 = e & 0xFF, p1 = e >> 8 & 0xFF, p2 = e >> 16 & 0xFF, p3 = e >> 24;
+  uint32_t top = (p0 | p1 << 16) * 0x101u, bot = (p2 | p3 << 16) * 0x101u;
+  *(uint32_t *)d = top;
+  *(uint32_t *)(d + W) = top;
+  *(uint32_t *)(d + 2 * W) = bot;
+  *(uint32_t *)(d + 3 * W) = bot;
 }
 
-static CODE const uint8_t *decode_i(const uint8_t *src, uint16_t *fb) {
-  load_codebook(src);
-  src += GBV_CODEBOOK_BYTES;
+static CODE const uint8_t *decode_i(const uint8_t *src, uint8_t *fb) {
+  src = load_codebook(src);
   for (unsigned by = 0; by < rows4; by++) {
-    uint16_t *d = fb + by * 4 * W;
+    uint8_t *d = fb + by * 4 * W;
     for (unsigned bx = 0; bx < 60; bx++, d += 4) {
       unsigned b = *src++;
       if (b == GBV_COLOR_MARKER) {
@@ -96,11 +89,11 @@ static CODE const uint8_t *decode_i(const uint8_t *src, uint16_t *fb) {
 
 /* One codebook segment of a zone: count, (bitmap, block, block) pairs, then the
  * LSB-first bitstream of `bits`-bit indices into cbook[base..]. */
-static CODE const uint8_t *decode_segment(const uint8_t *src, uint16_t *zone, unsigned bits, unsigned base) {
+static CODE const uint8_t *decode_segment(const uint8_t *src, uint8_t *zone, unsigned bits, unsigned base) {
   unsigned n = *src++;
   const uint8_t *hdr = src;
   const uint8_t *p = src + (n >> 1) * 3 + (n & 1) * 2;
-  const uint32_t (*cb)[2] = cbook + base;
+  const uint32_t *cb = cbook + base;
   uint32_t buf = 0;
   unsigned avail = 0, mask = (1u << bits) - 1;
   unsigned pair = 0;
@@ -108,7 +101,7 @@ static CODE const uint8_t *decode_segment(const uint8_t *src, uint16_t *zone, un
     unsigned m;
     if (!(k & 1)) { pair = *hdr++; m = pair & 15; }   /* low nibble: first block of the pair */
     else m = pair >> 4;
-    uint16_t *d = zone + zone_off[*hdr++];
+    uint8_t *d = zone + zone_off[*hdr++];
     for (unsigned s = 0; s < 4; s++, m >>= 1) {
       if (!(m & 1)) continue;
       unsigned idx;
@@ -124,23 +117,25 @@ static CODE const uint8_t *decode_segment(const uint8_t *src, uint16_t *zone, un
   return p;
 }
 
-static CODE const uint8_t *decode_p(const uint8_t *src, uint16_t *fb, const uint16_t *prev) {
-  /* Motion compensation: strips of 8x8 blocks copied from the previous frame. */
+static CODE const uint8_t *decode_p(const uint8_t *src, uint8_t *fb, const uint8_t *prev) {
+  /* Motion compensation: strips of 8x8 blocks copied from the previous frame
+   * (horizontal vectors are even: 16-bit copies). */
   unsigned zones = *src++;
   uint32_t dirty = 0;
   for (unsigned z = 0; zones; z++, zones >>= 1) {
     if (!(zones & 1)) continue;
     dirty |= 15u << (4 * z);
     unsigned strips = *src++;
-    uint16_t *zd = fb + z * 64 * W;
-    const uint16_t *zs = prev + z * 64 * W;
+    uint8_t *zd = fb + z * 64 * W;
+    const uint8_t *zs = prev + z * 64 * W;
     while (strips--) {
       unsigned idx = src[0], mv = src[1], count = src[2];
       src += 3;
       int off = mzone_off[idx];
       int so = off + ((int)(mv >> 4) - 7) * W + ((int)(mv & 15) - 7);
       unsigned width = 8 * count;
-      for (unsigned y = 0; y < 8; y++, off += W, so += W) mc_row(zd + off, zs + so, width);
+      for (unsigned y = 0; y < 8; y++, off += W, so += W)
+        mc_row((uint16_t *)(zd + off), (const uint16_t *)(zs + so), width / 2);
     }
   }
   unsigned detail = src[0] | src[1] << 8, color = src[2] | src[3] << 8;
@@ -148,7 +143,7 @@ static CODE const uint8_t *decode_p(const uint8_t *src, uint16_t *fb, const uint
   gbv_dirty = dirty | detail | color;
   for (unsigned z = 0; detail; z++, detail >>= 1) {
     if (!(detail & 1)) continue;
-    uint16_t *zone = fb + z * 16 * W;
+    uint8_t *zone = fb + z * 16 * W;
     unsigned small = src[0] | src[1] << 8;
     src += 2;
     for (unsigned s = 0; small; s++, small >>= 1)
@@ -160,7 +155,7 @@ static CODE const uint8_t *decode_p(const uint8_t *src, uint16_t *fb, const uint
   }
   for (unsigned z = 0; color; z++, color >>= 1) {
     if (!(color & 1)) continue;
-    uint16_t *zone = fb + z * 16 * W;
+    uint8_t *zone = fb + z * 16 * W;
     unsigned n = *src++;
     while (n--) {
       put_color(zone + zone_off[src[0]], cbook[src[1]]);
@@ -170,7 +165,7 @@ static CODE const uint8_t *decode_p(const uint8_t *src, uint16_t *fb, const uint
   return src;
 }
 
-CODE const uint8_t *gbv_dec_frame(const uint8_t *src, uint16_t *fb, const uint16_t *prev) {
+CODE const uint8_t *gbv_dec_frame(const uint8_t *src, uint8_t *fb, const uint8_t *prev) {
   unsigned type = *src++;
   if (type == GBV_FRAME_I) { gbv_dirty = ~0u; return decode_i(src, fb); }
   if (type == GBV_FRAME_P) return decode_p(src, fb, prev);

@@ -1,6 +1,7 @@
 /* Halim Jarrar, 2026. GPL-3.0-or-later.
  * IMA ADPCM decoder (the standard IMA/DVI algorithm and tables) and the
- * Volume Boost on the way to 8-bit samples. */
+ * Volume Boost on the way to 9-bit samples (2.0: a + b, one signed 8-bit
+ * half for each of DirectSound A and B). */
 #include "gbv_audio.h"
 #include "boost.h"
 
@@ -73,15 +74,18 @@ static void make_tabs(void) {
     if (pred > 32767) pred = 32767; else if (pred < -32768) pred = -32768; \
     index = next_tab[k_]; \
   } while (0)
-#define SHAPE(v, o) do { \
+/* 16 bits to 9 (steps of 128) with gbamp3's noise shaping, split into the two
+ * 8-bit halves (a + b; -256..254). */
+#define SHAPE(v, oa, ob) do { \
     int x_ = (v) + err; \
-    if (x_ > 32639) x_ = 32639; else if (x_ < -32768) x_ = -32768; \
-    int q_ = (x_ + 128) >> 8; \
-    err = x_ - (q_ << 8); \
-    (o) = (int8_t)q_; \
+    if (x_ > 32511) x_ = 32511; else if (x_ < -32768) x_ = -32768; \
+    int q_ = (x_ + 64) >> 7; \
+    err = x_ - (q_ << 7); \
+    int h_ = q_ >> 1; \
+    (oa) = (int8_t)h_; (ob) = (int8_t)(q_ - h_); \
   } while (0)
 
-CODE unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigned n, int8_t *out, int g) {
+CODE unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigned n, int8_t *out, int8_t *outb, int g) {
   if (!tabs_ready) make_tabs();
   int pred = st->pred, index = st->index, err = st->err;
   if (index < 0) index = 0; else if (index > 88) index = 88;
@@ -90,22 +94,24 @@ CODE unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigne
   if (g == 256) {
     while (pairs--) {
       unsigned b = *src++;
-      NIBBLE(b & 15u); SHAPE(pred, out[0]);
-      NIBBLE(b >> 4); SHAPE(pred, out[1]);
+      NIBBLE(b & 15u); SHAPE(pred, out[0], outb[0]);
+      NIBBLE(b >> 4); SHAPE(pred, out[1], outb[1]);
       out += 2;
+      outb += 2;
     }
   } else {
     while (pairs--) {
       unsigned b = *src++;
-      NIBBLE(b & 15u); SHAPE(boost_apply(pred, g), out[0]);
-      NIBBLE(b >> 4); SHAPE(boost_apply(pred, g), out[1]);
+      NIBBLE(b & 15u); SHAPE(boost_apply(pred, g), out[0], outb[0]);
+      NIBBLE(b >> 4); SHAPE(boost_apply(pred, g), out[1], outb[1]);
       out += 2;
+      outb += 2;
     }
   }
   if (n & 1) {                                    /* an odd count: the last byte's low nibble */
     unsigned b = *src++;
     NIBBLE(b & 15u);
-    SHAPE(g == 256 ? pred : boost_apply(pred, g), out[0]);
+    SHAPE(g == 256 ? pred : boost_apply(pred, g), out[0], outb[0]);
   }
   st->pred = pred;
   st->index = index;
@@ -113,10 +119,10 @@ CODE unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigne
   return (unsigned)(src - s0);
 }
 
-CODE void gbv_pcm_boost(const int8_t *src, unsigned n, int8_t *out, int g) {
+CODE void gbv_pcm_boost(const int8_t *src, unsigned n, int8_t *out, int8_t *outb, int g) {
   if (g == 256) {
-    for (unsigned i = 0; i < n; i++) out[i] = src[i];
+    for (unsigned i = 0; i < n; i++) out[i] = outb[i] = src[i];   /* (a + b = 2 x the 8-bit sample) */
     return;
   }
-  for (unsigned i = 0; i < n; i++) out[i] = (int8_t)to8(boost_apply(src[i] * 256, g));
+  for (unsigned i = 0; i < n; i++) out[i] = outb[i] = (int8_t)to8(boost_apply(src[i] * 256, g));
 }
