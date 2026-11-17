@@ -11,7 +11,8 @@
 #ifndef GBV_INPUT_H
 #define GBV_INPUT_H
 #include <stdint.h>
-#define INPUT_GAP 4u        /* refreshes: frames at most this far apart are "two frames" */
+#define INPUT_GAP 8u        /* refreshes: frames at most this far apart are "two frames" (2.0: 8; after a Volume Boost change
+                               the sound is decoded again for up to 7 refreshes with GAC, and a quick second press was lost) */
 extern unsigned input_held;     /* keys down at the last input_frame */
 /* Samples the keys; returns the presses of this frame. */
 unsigned input_frame(void);

@@ -9,14 +9,15 @@
 struct gbv_adpcm {
   int32_t pred;
   int32_t index;
-  int32_t err;      /* noise shaping: what the last 8-bit sample left out (0 at a start or a seek) */
+  int32_t err;      /* noise shaping: what the last 9-bit sample left out (0 at a start or a seek) */
 };
 
 /* Decodes n samples (4-bit codes, low nibble first; a packet holds whole
- * bytes, so after an odd n the last high nibble is skipped) into signed 8-bit
- * samples with the Volume Boost gain g (Q8, 256 = 0 dB). Returns the bytes used. */
-unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigned n, int8_t *out, int g);
+ * bytes, so after an odd n the last high nibble is skipped) into 9-bit
+ * samples a[i] + b[i] (two signed 8-bit halves, noise shaped) with the Volume
+ * Boost gain g (Q8, 256 = 0 dB). Returns the bytes used. */
+unsigned gbv_adpcm_decode(struct gbv_adpcm *st, const uint8_t *src, unsigned n, int8_t *a, int8_t *b, int g);
 
-/* Signed 8-bit PCM with the Volume Boost gain g (copies when g == 256). */
-void gbv_pcm_boost(const int8_t *src, unsigned n, int8_t *out, int g);
+/* Signed 8-bit PCM with the Volume Boost gain g: a = b = the sample. */
+void gbv_pcm_boost(const int8_t *src, unsigned n, int8_t *a, int8_t *b, int g);
 #endif

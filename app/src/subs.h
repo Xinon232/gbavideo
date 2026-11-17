@@ -34,7 +34,7 @@
 
 struct video_rec;
 struct gbv_header;
-#define SUBS_MAX_CUES 3200u
+#define SUBS_MAX_CUES 3200u   /* (the message "only the first 3200 lines" in play.c) */
 enum { SUBS_NO_FILE, SUBS_OK, SUBS_EMPTY, SUBS_ERROR };
 
 /* Opening a video (path from the root; rec: its record): finds its
@@ -56,6 +56,8 @@ int subs_import(const char *path);
 /* SUBS_* of the file in use; the cues indexed. */
 int subs_status(void);
 unsigned subs_cues(void);
+/* 1 when the file has more cues than the index holds (the first SUBS_MAX_CUES are used). */
+int subs_cut(void);
 
 /* Subtitles to draw now (on, a file with cues, the screen on). */
 int subs_live(void);

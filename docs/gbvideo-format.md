@@ -42,9 +42,9 @@ other without padding (aligning every packet would cost about 5 KiB/s at
 | 12 | u16, u16 | width (240), coded height (8..160, multiple of 8) |
 | 16 | u32, u32 | frame rate numerator, denominator (19.91 fps = 262144 / 13167 = 59.7275 / 3) |
 | 24 | u32 | frame count |
-| 28 | u8 | audio format: 0 none, 1 PCM signed 8-bit, 2 IMA ADPCM 4-bit (one continuous stream) |
+| 28 | u8 | audio format: 0 none, 1 PCM signed 8-bit, 2 IMA ADPCM 4-bit (one continuous stream), 3 GAC (gbamp3's GAC v4, a block per packet; 2.0) |
 | 29 | u8 | channels (1; 0 without audio) |
-| 30 | u8 | **video mode**: 0 = VQ (Ausar's codec, below). Reserved for later modes (raw, lossless raw, raw-like) |
+| 30 | u8 | **video mode**: 1 = VQ8 (gbavideo 2.0: Ausar's codec with a 256-colour palette, GBA mode 4, below); 0 = VQ with RGB555 codebooks (gbavideo 1.x, GBA mode 3: refused since 2.0, "convert it again"). Others reserved |
 | 31 | u8 | reserved (0) |
 | 32 | u32 | audio rate in Hz (nominal, e.g. 13379, 18157) |
 | 36 | u32 | GBA timer reload = round(16777216 / rate) (1254 for 13379 Hz, 924 for 18157 Hz) |
@@ -103,7 +103,7 @@ One packet per frame, 4-byte aligned:
 | 0 | u8 | kind: 1 I-frame, 2 P-frame; **0 = padding**: skip to the next 512-byte boundary |
 | 1 | u8 | flags: bit 0 = **skippable** (not a reference frame) |
 | 2 | u16 | audio samples of this frame |
-| 4 | u32 | video bytes |
+| 4 | u32 | video bytes (audio format 3: u16 video bytes at 4, u16 audio bytes at 6) |
 | 8 | | audio payload, padded to 4 bytes |
 | | | video payload (the frame, below), padded to 4 bytes |
 
@@ -119,6 +119,30 @@ exactly 672 samples (13379 Hz) or 912 (18157 Hz) per frame.
   nibble is unused and the state carries on). The state at each keyframe is
   in the index, so playback can start at any keyframe. (Draft 0.2 started
   every packet with its own 4-byte state.)
+- GAC (2.0, `converter/gacv.py`, `app/src/gbv_gac.c`): gbamp3's GAC v4
+  codec, one block per packet, so every packet decodes on its own (no state
+  in the index: its ADPCM fields are 0). Its size is in the packet header.
+
+  | Offset | Type | Field |
+  |---|---|---|
+  | 0 | u8 | LPC order *p* (0..8) |
+  | 1 | u8 | initial step index (1..63) |
+  | 2 | *p* × u8 | reflection coefficient codes (gbamp3's table, turned into the predictor by the step-up recursion) |
+  | | u8 | 0, when 2 + *p* is odd |
+  | | *p* × s16 | history: the source samples before the packet, newest first |
+  | | | bitstream: ⌈n/64⌉ units of two 32-sample subblocks, gbamp3's subblock coding (step change, Huffman table choice, residuals), LSB first in little-endian 16-bit words |
+
+  Samples past *n* (the rest of the last unit) are decoded and dropped. A
+  payload of fewer than 2 bytes is silence. The encoder chooses the order
+  per packet from its first 2048 samples (orders 1, 2 and 4: the GBA's
+  order-4 loop is twice as fast as order 8) and each subblock's step by rate
+  and distortion (gbamp3's search, slope 9000, step floor 14): about 9.3
+  KiB/s at 32768 Hz, against 16 KiB/s of ADPCM at the same quality. A
+  decoder must still take orders up to 8.
+- The player plays every format with 9 bits (2.0): each sample, times the
+  Volume Boost, is noise shaped to steps of 128 (first-order error
+  feedback, gbamp3) and split into two signed bytes a + b for DirectSound A
+  and B, both at 100 % on both speakers.
 
 ## Peak rate
 
@@ -153,11 +177,16 @@ like everything else: when they do not fit, the encoder codes the skippable
 frame with fewer changes (at last as a repeat of the picture before) and
 the frame after it again.
 
-## Video frames (Ausar's bitstream, unchanged)
+## Video frames (Ausar's bitstream; video mode 1: palette codebooks)
 
-The picture is cut into 2x2 pixel blocks (YUV 4:2:0: four Y, one Cb, one
-Cr) and 4x4 macroblocks (four 2x2 blocks: top-left, top-right, bottom-left,
-bottom-right). Colour space (Ausar's), so the GBA needs only shifts and adds:
+The picture is cut into 2x2 pixel blocks and 4x4 macroblocks (four 2x2
+blocks: top-left, top-right, bottom-left, bottom-right). Video mode 1 (since
+gbavideo 2.0) shows it in GBA mode 4: 8-bit pixels (palette indices), two
+screen buffers that swap at the VBlank. Each I-frame carries a palette of
+256 RGB555 colours (index 0: black, the bars and the backdrop) and the
+codebook as 4 palette indices per entry, so every pixel of an entry has its
+own colour. The encoder still trains the codebook in Ausar's colour space
+(YUV 4:2:0 vectors) and then puts the entries' pixels into the palette:
 
 ```
 Y = (2R + 4G + B) / 7     Cb = (-R - 2G + 3B) / 7     Cr = (2.5R - 2G - 0.5B) / 7
@@ -168,13 +197,17 @@ R = Y + 2Cr               G = Y - (Cb >> 1) - Cr       B = Y + 2Cb      (clamped
 
 ```
 u8  0
-256 x { u8 Y00, Y01, Y10, Y11; s8 Cb; s8 Cr }        codebook (entry 255 unused)
+256 x u16 RGB555                                   palette (entry 0: black)
+256 x { u8 p00, p01, p10, p11 }                    codebook: palette indices (entry 255 unused)
 for each 4x4 block, rows top to bottom, left to right:
     u8 0xFF, u8 e          colour block: entry e, each Y of it fills a 2x2 quarter
   | u8 e0, e1, e2, e3      four 2x2 blocks (entries 0..254)
 ```
 
-The GBA converts the codebook to RGB555 once (256 x 4 pixels).
+The palette is loaded at the VBlank that shows the I-frame (the picture
+before it keeps its palette until then). Video mode 0 (1.x) had
+`256 x { u8 Y00, Y01, Y10, Y11; s8 Cb; s8 Cr }` here instead, converted to
+RGB555 by the GBA.
 
 ### P-frame
 
@@ -184,6 +217,7 @@ motion compensation (8x8 blocks, 64-line zones):
   u8 zone bitmap (bit z: lines 64z..64z+63)
   per zone set: u8 strips, then strips x { u8 first block in zone (row*30+col), u8 vector ((dy+7)<<4 | (dx+7)), u8 blocks }
      a strip copies 8 lines x 8*blocks pixels from the previous picture, moved by (dx, dy), -7..7
+     (video mode 1: dx even, the GBA's VRAM takes 16-bit writes)
 u16 detail zone bitmap, u16 colour zone bitmap (bit z: lines 16z..16z+15)
 per detail zone:
   u16 4-bit segment bitmap; per segment s set: segment(bits 4, entries 16s..16s+15)
@@ -199,7 +233,9 @@ segment(bits):
 ```
 
 Motion compensation reads the picture as it was on screen (the GBA reads it
-from VRAM) and runs first; the block updates then write over it.
+from the buffer on screen) and runs first; the block updates then write over
+it. The GBA decodes into the hidden buffer, which first gets the 16-line
+zones in which it differs from the shown one (VRAM to VRAM).
 
 ## Encoder (`converter/gbvconv.py`)
 
@@ -228,7 +264,7 @@ Changed:
   decoded picture (Ausar: diamond search on 2x2 block averages, whose vectors
   did not match the decoder's pixel copy), with odd horizontal vectors
   allowed (the decoder copies 16-bit units).
-- **GOPs** end at the keyframe interval (`--keyint`, default 2 s) or at a
+- **GOPs** end at the keyframe interval (`--keyint`, default 4 s, 2 s before 1.3; a GOP that reaches it ends where the picture changes most in its second half) or at a
   scene cut: a mean |ΔY| above 28 that is also 3 times the recent average
   change (so a zoom or a fast pan, which change every frame evenly, do not
   cut a GOP every few frames), at least one second after the last keyframe.

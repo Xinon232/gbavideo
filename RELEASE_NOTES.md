@@ -1,3 +1,138 @@
+# gbavideo 2.0
+
+**Convert your videos again:** 2.0 plays only videos made by the 2.0
+converter (1.x videos show "old video: convert it again").
+
+## 256-colour pictures with two screen buffers (GBA mode 4)
+
+- The picture is shown in the GBA's mode 4: 8-bit pixels from a 256-colour
+  palette, two screen buffers. The player decodes the next picture into the
+  hidden buffer and swaps the buffers at the screen's VBlank, the palette
+  with them: **no tearing** (a late picture waits for the next VBlank
+  instead of appearing half drawn) and **no copy to the screen** (mode 3
+  copied every picture, up to 9 ms; now only the changed stripes are
+  brought up to date inside the video memory, about 2 ms at most, at any
+  time).
+- The pictures look the same: the codec already used only 126-595 colours
+  per keyframe group. Each 2x2 block's four pixels now have their own
+  colour (mode 3: one colour per block), so the picture model is even a
+  little closer to the film (28.18 dB against 28.14 on a film clip).
+- **More time and memory:** a card 1.5 times slower than 1.x managed still
+  plays a file at the peak rate without a late picture (SuperCard model
+  3200, Omega 12000: 1.x 179 / 194 late, 2.0 none); 70 KB of the 256 KB
+  main RAM are free now (the frame buffer is gone): room for better sound.
+- Motion compensation moves blocks sideways by an even number of pixels
+  only (the GBA's video memory takes 16-bit writes).
+- After the menu the picture is decoded again from its keyframe (the menu
+  draws over both screen buffers): a short black moment.
+
+## Clearer, louder sound
+
+Measured on a film clip (Big Buck Bunny, 64 s, 32768 Hz), signal to noise
+of what the GBA plays against the source: 1.x 15.8 dB, 2.0 29.8 dB.
+
+- **9-bit output.** The sound went out as 8 bits on DirectSound A; that
+  alone held it to 15.8 dB, whatever the codec. Now every sample is noise
+  shaped to 9 bits (gbamp3's error feedback, the noise moved away from the
+  frequencies the ear hears best) and played on DirectSound A and B
+  together: 21.8 dB at most with the same sound (+6 dB).
+- **Louder (converter: Level).** Films are mixed quiet (this one at −34
+  dBFS, its loudest peak at −11 dBFS), which wastes most of the GBA's few
+  bits and leaves the speaker faint. The converter now makes the sound as
+  loud as it goes without clipping (+10 dB here; the loudest 1/10000 at
+  90 %, rarer peaks rounded off by a soft limiter); *Louder and even out*
+  also lifts quiet speech next to loud scenes. *As in the video* keeps the
+  old level; Volume still works on top.
+- **GAC, gbamp3's codec (the new default).** The sound is coded with
+  gbamp3's GAC (prediction of order up to 8, Huffman-coded residuals, the
+  step chosen for size and noise), one block per frame: as clean as IMA
+  ADPCM (21.3 dB against 21.6 at the same level) with 9.3 KiB/s instead of
+  16 (about 40 % less sound data: smaller files, and in the busiest scenes
+  6 KiB/s more for the picture). The GBA decoder is gbamp3's; ADPCM and PCM
+  can still be chosen.
+- **GAC needs more of the GBA than ADPCM:** about 8 ms of every 50 ms of
+  sound (16 % of the CPU) against ADPCM's 4 ms. gbamp3's decoder took 12 ms;
+  the converter now predicts with at most 4 coefficients (gbamp3: 8; 0.4 dB
+  less, 2 % smaller) and the GBA has a new order-4 loop and a faster 9-bit
+  output loop. On normal card speeds nothing changes (no late picture, no
+  gap). On a card 1.5 times slower than the slowest one modelled, a file at
+  the peak rate plays more silence than with ADPCM; *IMA ADPCM* in the
+  converter is the choice for such a card.
+- **24 fps is the converter's default** (was 20): most films are made at
+  24 fps and keep every picture. 20 fps is still there (about 9 % less data,
+  for videos made at 25 or 30 fps). Settings saved by an older converter
+  take the new default once.
+- A quick second Volume Boost press right after the first was sometimes
+  lost with GAC (the sound is decoded again after a change, up to 7
+  refreshes): brief presses now count after up to 8 refreshes (was 4).
+- A cleverer ADPCM was planned first; the measurements above showed the
+  codec was not what limited the sound (the 8-bit output and the low level
+  were), so GAC took its place.
+
+# gbavideo 1.3 (not released separately: part of 2.0)
+
+## Much less flicker
+
+- Every I-frame (keyframe) draws the whole picture again with a new
+  codebook (colour table): the same picture, drawn a little differently.
+  With an I-frame every 2 s, in the middle of most shots, the picture
+  shimmered every 2 s. Now:
+  - an I-frame comes at most every 4 s and, when it is not at a scene cut
+    anyway, where the picture changes most in its last 2 s;
+  - in the middle of a shot it keeps the codebook of the one before when
+    that still fits (within 50 %), else a new one is grown from the old
+    one, so the picture is drawn (nearly) the same way;
+  - the last 0.7 s before such an I-frame move the picture to what it will
+    draw, a little at a time, as far as the peak rate allows.
+  Measured (visible re-draws in the middle of a shot): a still shot 1 -> 0,
+  a slow camera pan 2 -> 0, a busy film clip (30 s, 24 fps, at the peak
+  rate) 16 -> 5, and weaker. Same picture quality and size. `--keyint`,
+  `--keep-codebook`, `--warm-codebook`, `--converge` set it.
+- Seeking still lands on I-frames: with them up to 4 s apart, a 1 s seek
+  step goes to the next or previous one; a slow card catches up at the next
+  one, and after unlocking with the screen off the picture comes back
+  within 4 s. After the menu (when it needed the stream's memory, e.g.
+  subtitles turned on) the pictures nothing depends on are no longer
+  decoded on the way back, so it takes about as long as with 2 s GOPs.
+
+## 24 fps
+
+- **Films keep every picture at 24 fps, at their own speed.** The GBA's
+  24 fps was 23.89 (59.73 Hz / 2.5); a film made at 23.976 fps lost a
+  picture every 12 s (at 24 fps every 9 s), a small jump in every pan. Now
+  such a film keeps its own rate (23.976 or 24): every picture, sound and
+  subtitles at their normal times. The player shows each picture for 2 or 3
+  refreshes (about once in 5 s a picture is a refresh shorter, instead of a
+  picture missing). `--gba-24` keeps the old way. Other sources (25, 30 fps)
+  get 23.89 as before.
+- **Fewer late pictures at 23.89 fps.** Pictures alternate between 3 and 2
+  refreshes (50 and 33 ms). The converter now gives every I-frame and every
+  picture the next one depends on the 3-refresh slots (even GOP lengths;
+  a scene cut's I-frame may come one picture later), the skippable ones get
+  the 2-refresh slots; the player keeps that order after a pause.
+- **30 fps is gone from the converter**: it played smoothly only for easy
+  videos. Older 30 fps files still play.
+
+## Fixes
+
+- After unlocking with the screen off, the subtitle of the first picture
+  shows with it (it came 2-3 pictures later).
+- Volume Boost: changing the level while a heavy picture was decoded could
+  leave the sound without data for a moment (a click); the sound already in
+  the ring for the next 33 ms now stays (the new level is heard within about
+  70 ms instead of 20-50 ms).
+
+## Subtitles
+
+- Checked over a whole hour (a 1-hour 24 fps film, pauses and seeks): the
+  subtitles stay within two refreshes of the picture, the sound within one
+  picture, no drift.
+- A subtitle file with more than 3200 lines: the player now says "Subtitles:
+  only the first 3200 lines" (the rest were left out without a word).
+
+Convert your 24 fps videos again to get this. The file format is unchanged:
+1.2 and 1.3 players play each other's files.
+
 # gbavideo 1.2
 
 ## Files

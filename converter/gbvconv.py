@@ -14,13 +14,14 @@ per-frame packets with interleaved sound, GOPs on 512-byte sectors) are in
 docs/gbvideo-format.md. It needs only numpy and ffmpeg.
 
 Defaults (the recommended settings): 240x160, 19.91 fps, mono IMA ADPCM
-at 32768 Hz (the GBA sound output's own rate), a keyframe every 2 s, medium quality, a peak rate of 104 KiB/s
+at 32768 Hz (the GBA sound output's own rate), a keyframe at most every 4 s, medium quality, a peak rate of 104 KiB/s
 over any second, skippable frames on.
 """
 import os
 for _v in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):   # one thread per worker process
     os.environ.setdefault(_v, '1')
 import argparse
+import copy
 import json
 import math
 import struct
@@ -33,16 +34,18 @@ from fractions import Fraction
 
 import numpy as np
 
-VERSION = '1.2'
+VERSION = '2.0'
 W = 240
 GBA_CLOCK = 16777216
 CYCLES_PER_REFRESH = 280896
 REFRESH = Fraction(GBA_CLOCK, CYCLES_PER_REFRESH)      # 59.7275 Hz
 CODEBOOK_ENTRIES = 256
+CODEBOOK_BYTES = 256 * 2 + CODEBOOK_ENTRIES * 4   # Mode 4 I-frame: the palette, then 4 palette indices per entry
 COLOR_MARKER = 0xFF
-from gbvfile import (SECTOR, MAGIC, FORMAT_MAJOR, FORMAT_MINOR, VIDEO_MODE_VQ, FLAG_SKIPPABLE,  # noqa: E402
-                     AUDIO_NONE, AUDIO_PCM8, AUDIO_ADPCM4, PKT_PAD, PKT_I, PKT_P, MAX_PACKET)
+from gbvfile import (SECTOR, MAGIC, FORMAT_MAJOR, FORMAT_MINOR, VIDEO_MODE_VQ8, FLAG_SKIPPABLE,  # noqa: E402
+                     AUDIO_NONE, AUDIO_PCM8, AUDIO_ADPCM4, AUDIO_GAC, PKT_PAD, PKT_I, PKT_P, MAX_PACKET)
 import gbvfile  # noqa: E402
+import gacv  # noqa: E402
 
 # Quality presets. threshold: a 2x2 block is updated when that lowers its
 # squared error (sum over its 4 pixels, Y plus chroma) by more than this.
@@ -75,6 +78,30 @@ def yuv_to_rgb555(y, cb, cr):
     def c5(v):
         return np.where(v <= 0, 0, np.where(v >= 255, 31, v >> 3))
     return (c5(y + 2 * cr) | c5(y - ((cb >> 1) + cr)) << 5 | c5(y + 2 * cb) << 10).astype(np.uint16)
+
+
+PALETTE_COLORS = 256
+
+
+def rgb555_yuv(c):
+    """RGB555 colours -> (n,3) Y, Cb, Cr as the encoder measures them (each 5-bit
+    level at the middle of its 8-bit range)."""
+    c = np.asarray(c, np.int64)
+    rgb = np.stack([(c & 31) * 8 + 4, ((c >> 5) & 31) * 8 + 4, ((c >> 10) & 31) * 8 + 4], -1).astype(np.float32)
+    y, cb, cr = rgb_to_yuv(rgb)
+    return np.stack([y, cb, cr], -1)
+
+
+def model_rgb555(planes, cbk):
+    """What the GBA shows of reference planes: every pixel is one of the
+    codebook's palette colours (its Y/Cb/Cr exactly), as RGB555."""
+    ry, rcb, rcr = planes
+    px = np.stack([ry, rcb, rcr], -1).reshape(-1, 3).astype(np.float32)
+    pal = cbk.pal_yuv
+    out = np.empty(len(px), np.int64)
+    for i in range(0, len(px), 8192):
+        out[i:i + 8192] = ((px[i:i + 8192, None, :] - pal[None]) ** 2).sum(2).argmin(1)
+    return cbk.pal[out].reshape(ry.shape)
 
 
 def blocks(p):
@@ -156,17 +183,9 @@ def nearest(dr):
     return gi * 16 + wi, g[gi, cols]
 
 
-def kmeans(x, w, k, iters, rng):
-    """Weighted k-means (k-means++ seeding, Lloyd iterations), float32."""
+def _kmeans_seed(x, w, k, rng):
+    """k-means++ seeding on up to 4000 points."""
     n = len(x)
-    if n == 0:
-        return np.zeros((k, x.shape[1]), np.float32)
-    uniq = np.unique(x, axis=0)
-    if len(uniq) <= k:
-        c = np.zeros((k, x.shape[1]), np.float32)
-        c[:len(uniq)] = uniq
-        c[len(uniq):] = uniq[-1]
-        return c
     p = w / w.sum()
     seed_n = min(n, 4000)
     si = rng.choice(n, seed_n, replace=seed_n > n, p=p) if n > seed_n else np.arange(n)
@@ -179,7 +198,25 @@ def kmeans(x, w, k, iters, rng):
         j = rng.choice(len(xs), p=pr / s) if s > 0 else rng.integers(len(xs))
         centers.append(xs[j])
         dmin = np.minimum(dmin, sqdist(xs, xs[j][None]).ravel())
-    c = np.array(centers, np.float32)
+    return np.array(centers, np.float32)
+
+
+def kmeans(x, w, k, iters, rng, init=None):
+    """Weighted k-means (k-means++ seeding, or init: the centres to start from;
+    Lloyd iterations), float32."""
+    n = len(x)
+    if n == 0:
+        return np.zeros((k, x.shape[1]), np.float32)
+    if init is not None:
+        c = np.array(init, np.float32)
+    else:
+        uniq = np.unique(x, axis=0)
+        if len(uniq) <= k:
+            c = np.zeros((k, x.shape[1]), np.float32)
+            c[:len(uniq)] = uniq
+            c[len(uniq):] = uniq[-1]
+            return c
+        c = _kmeans_seed(x, w, k, rng)
     x2 = (x * x).sum(1)
     for _ in range(iters):
         a, dmin = nearest(rel_dist(x, aug_centers(c)))
@@ -209,10 +246,17 @@ class Codebook:
         self.y[:k], self.cb[:k], self.cr[:k] = y, cb, cr
         self.y[k:], self.cb[k:], self.cr[k:] = y[-1], cb[-1], cr[-1]   # unused, like Ausar's 0xFF copy
         self.size = size
+        # Mode 4: each entry is 4 palette colours (palettize); y and the per-pixel
+        # chroma cb4 / cr4 are then those colours, cb / cr their means (the features)
+        self.yf = self.y.astype(np.float32)
+        self.cb4 = np.repeat(self.cb[:, None], 4, 1).astype(np.float32)
+        self.cr4 = np.repeat(self.cr[:, None], 4, 1).astype(np.float32)
+        self.pal = None
+        self.pix = None
         self.refresh()
 
     def refresh(self):
-        self.feat = np.concatenate([self.y, 2 * self.cb[:, None], 2 * self.cr[:, None]], 1).astype(np.float32)
+        self.feat = np.concatenate([self.yf, 2 * self.cb4.mean(1)[:, None], 2 * self.cr4.mean(1)[:, None]], 1).astype(np.float32)
         self.valid = np.zeros(CODEBOOK_ENTRIES, bool)
         self.valid[:self.size] = True
         self.aug = aug_centers(self.feat, self.valid)
@@ -224,6 +268,9 @@ class Codebook:
     def reorder(self, order):
         full = np.concatenate([order, np.arange(len(order), CODEBOOK_ENTRIES)])
         self.y, self.cb, self.cr = self.y[full], self.cb[full], self.cr[full]
+        self.yf, self.cb4, self.cr4 = self.yf[full], self.cb4[full], self.cr4[full]
+        if self.pix is not None:
+            self.pix = self.pix[full]
         self.refresh()
 
     def dist(self, f):
@@ -232,11 +279,52 @@ class Codebook:
         return d
 
     def bytes(self):
-        out = np.zeros((CODEBOOK_ENTRIES, 6), np.uint8)
-        out[:, :4] = self.y
-        out[:, 4] = (self.cb & 0xFF)
-        out[:, 5] = (self.cr & 0xFF)
-        return out.tobytes()
+        """Mode 4: the palette (256 RGB555), then 4 palette indices per entry."""
+        return self.pal.astype('<u2').tobytes() + self.pix.astype(np.uint8).tobytes()
+
+    def palettize(self, weights, rng):
+        """Mode 4: the entries' pixels (as the YCbCr entry gives them) into a
+        palette of 255 colours (index 0 is black: the bars and the backdrop),
+        weighted by how much each entry is used; every entry pixel then is its
+        nearest palette colour (in the encoder's Y/Cb/Cr metric)."""
+        n = self.size
+        rgb = yuv_to_rgb555(self.y[:n], self.cb[:n, None], self.cr[:n, None]).astype(np.int64).ravel()
+        w = np.repeat(np.asarray(weights[:n], np.float64) + 1e-3, 4)
+        u, inv = np.unique(rgb, return_inverse=True)
+        uw = np.bincount(inv, w, len(u))
+        uyuv = rgb555_yuv(u)
+        feat = np.stack([uyuv[:, 0], 2 * uyuv[:, 1], 2 * uyuv[:, 2]], 1).astype(np.float32)
+        if len(u) <= PALETTE_COLORS - 1:
+            cols = u
+        else:
+            c = kmeans(feat, uw.astype(np.float32), PALETTE_COLORS - 1, 12, rng)
+            # each centre as the RGB555 colour of the source colours nearest it (the most used one)
+            a = nearest(rel_dist(feat, aug_centers(c)))[0]
+            cols = []
+            for j in range(len(c)):
+                sel = np.flatnonzero(a == j)
+                if len(sel):
+                    cols.append(u[sel[np.argmax(uw[sel])]])
+            cols = np.unique(np.array(cols, np.int64))
+        pal = np.zeros(PALETTE_COLORS, np.uint16)
+        pal[1:1 + len(cols)] = cols
+        pal[1 + len(cols):] = cols[-1] if len(cols) else 0
+        self.set_palette(pal, len(cols) + 1)
+
+    def set_palette(self, pal, used=PALETTE_COLORS):
+        """Maps every entry pixel to its nearest colour of pal (its first `used`)."""
+        self.pal = pal.astype(np.uint16)
+        pyuv = rgb555_yuv(self.pal[:used].astype(np.int64))
+        pf = np.stack([pyuv[:, 0], 2 * pyuv[:, 1], 2 * pyuv[:, 2]], 1).astype(np.float32)
+        ent = np.stack([self.y.astype(np.float32), 2 * np.repeat(self.cb[:, None], 4, 1), 2 * np.repeat(self.cr[:, None], 4, 1)], -1)
+        d = ((ent.reshape(-1, 1, 3) - pf[None]) ** 2).sum(-1)
+        self.pix = d.argmin(1).reshape(-1, 4).astype(np.uint8)
+        allyuv = rgb555_yuv(self.pal.astype(np.int64))
+        self.pal_yuv = allyuv.astype(np.float32)
+        self.yf = allyuv[self.pix, 0].astype(np.float32)
+        self.cb4 = allyuv[self.pix, 1].astype(np.float32)
+        self.cr4 = allyuv[self.pix, 2].astype(np.float32)
+        self.refresh()
 
 
 # --------------------------------------------------------------------------
@@ -267,9 +355,9 @@ class Frame:
 
 def color_error(fr, cbk, idx):
     """Squared error of colour blocks (entry idx upsampled) per 4x4 block."""
-    cy = cbk.y[idx].astype(np.float32)                                 # (BH,BW,4)
+    cy = cbk.yf[idx]                                                   # (BH,BW,4): sub-block s shows entry pixel s
     e = (fr.s2 - 2 * cy * fr.s1 + 4 * cy * cy).sum(-1)
-    e += 4 * ((fr.cbig - cbk.cb[idx][..., None]) ** 2 + (fr.crbig - cbk.cr[idx][..., None]) ** 2).sum(-1)
+    e += 4 * ((fr.cbig - cbk.cb4[idx]) ** 2 + (fr.crbig - cbk.cr4[idx]) ** 2).sum(-1)
     return e
 
 
@@ -378,6 +466,9 @@ def block_search(ys, ry, cand, R):
     vy, vx = y0[:, None] + dyx[None], x0[:, None] + dyx[None]
     ok = ((vy >= 0) & (vy + 8 <= h))[:, :, None] & ((vx >= 0) & (vx + 8 <= w))[:, None, :]
     sse = np.where(ok, sse, np.inf) + 1e-3 * (np.abs(dyx)[None, :, None] + np.abs(dyx)[None, None, :])
+    # Mode 4: a block moves sideways by an even number of pixels only (the GBA's
+    # VRAM takes 16-bit writes: two 8-bit pixels at a time)
+    sse[:, :, (dyx % 2) == 1] = np.inf
     flat = sse.reshape(n, -1).argmin(1)
     return np.stack([flat // S - R, flat % S - R], 1)
 
@@ -400,7 +491,12 @@ class GopEncoder:
                           small=0, medium=0, full=0, color=0, upd=0)
 
     # ---- codebook for one GOP
-    def train(self, frames):
+    def train(self, frames, prev_cbk=None):
+        """The GOP's codebook. prev_cbk: the GOP before's; it is kept (in the order this
+        GOP uses its entries) when it fits this GOP's blocks within prm['keep_cbk']
+        of the error of a new one: a still or slowly changing picture is then
+        quantised the same way across the I-frame (a new codebook re-quantises the
+        whole picture: it flickers every GOP)."""
         prm = self.prm
         xs, ws = [], []
         prev = None
@@ -430,10 +526,28 @@ class GopEncoder:
             x, w = x[si], np.ones(len(si), np.float32)
         size = min(prm['codebook'], 255)
         cbk = Codebook(kmeans(x, w, size, prm['kmeans_iter'], rng), size)
+        a, d = nearest(cbk.rel(x))
+        if prev_cbk is not None and prev_cbk.size == size and prm.get('keep_cbk', 0) > 0:
+            x2 = (x * x).sum(1)
+            pa, pd = nearest(prev_cbk.rel(x))
+            e_new, e_old = float((w * (d + x2)).sum()), float((w * (pd + x2)).sum())
+            if e_old <= e_new * (1 + prm['keep_cbk']):
+                cbk, a = copy.deepcopy(prev_cbk), pa
+                self.stats['cbk_kept'] = 1
+            elif prm.get('warm_cbk', 0) > 0:
+                # a new one started from the old one: the entries move only as far
+                # as the new pictures need, so the I-frame changes less
+                warm = Codebook(kmeans(x, w, size, prm['kmeans_iter'], rng, init=prev_cbk.feat[:size]), size)
+                wa, wd = nearest(warm.rel(x))
+                if float((w * (wd + x2)).sum()) <= e_new * (1 + prm['warm_cbk']):
+                    cbk, a = warm, wa
+                    self.stats['cbk_warm'] = 1
         # most used entries first, so 4- and 6-bit segments can reach them
-        a = nearest(cbk.rel(x))[0]
         cnt = np.bincount(a, w, CODEBOOK_ENTRIES)[:size]
-        cbk.reorder(np.argsort(-cnt, kind='stable'))
+        order = np.argsort(-cnt, kind='stable')
+        cbk.reorder(order)
+        if cbk.pal is None:                     # (a kept codebook keeps its palette)
+            cbk.palettize(cnt[order], rng)
         return cbk
 
     # ---- quantisation shared by I and P
@@ -443,21 +557,21 @@ class GopEncoder:
     def apply_detail(self, ry, rcb, rcr, cbk, upd, idx):
         """Write updated 2x2 blocks (upd (bh,bw) bool, idx (bh,bw)) into the planes."""
         yb, cbb, crb = blocks(ry), blocks(rcb), blocks(rcr)
-        yb[upd] = cbk.y[idx[upd]]
-        cbb[upd] = cbk.cb[idx[upd]][:, None]
-        crb[upd] = cbk.cr[idx[upd]][:, None]
+        yb[upd] = cbk.yf[idx[upd]]
+        cbb[upd] = cbk.cb4[idx[upd]]
+        crb[upd] = cbk.cr4[idx[upd]]
         return unblocks(yb), unblocks(cbb), unblocks(crb)
 
     def apply_color(self, ry, rcb, rcr, cbk, upd_big, cidx):
         yb, cbb, crb = big(blocks(ry)), big(blocks(rcb)), big(blocks(rcr))   # (BH,BW,4 sub,4 px)
         e = cidx[upd_big]
-        yb[upd_big] = cbk.y[e][:, :, None]
-        cbb[upd_big] = cbk.cb[e][:, None, None]
-        crb[upd_big] = cbk.cr[e][:, None, None]
+        yb[upd_big] = cbk.yf[e][:, :, None]
+        cbb[upd_big] = cbk.cb4[e][:, :, None]
+        crb[upd_big] = cbk.cr4[e][:, :, None]
         return unblocks(unbig(yb)), unblocks(unbig(cbb)), unblocks(unbig(crb))
 
     def i_size(self, use_color):
-        return 1 + CODEBOOK_ENTRIES * 6 + int(np.where(use_color, 2, 4).sum())
+        return 1 + CODEBOOK_BYTES + int(np.where(use_color, 2, 4).sum())
 
     def encode_i(self, fr, cbk, q):
         qi, cidx, use_color = q.qi, q.cidx, q.use_color
@@ -576,6 +690,18 @@ class GopEncoder:
             forced_big = big(forced).any(2)
             upd_color |= use_color & forced_big
             need |= forced & ~unbig(np.repeat(use_color[..., None], 4, 2))
+        conv_big = None
+        if getattr(self, 'conv', None) is not None:
+            # moved towards the next I-frame (converge): only where the budget allows, after the rest
+            convall = blocks(self.conv).any(-1)
+            conv = convall & ~need & ~unbig(np.repeat(use_color[..., None], 4, 2))
+            conv_big = big(conv)
+            conv_color = use_color & big(convall).any(2) & ~upd_color
+            n_conv = int(conv.sum()) + 4 * int(conv_color.sum())
+            need = need | conv
+            upd_color = upd_color | conv_color
+        else:
+            n_conv = 0
         need_big = big(need)
         if max_bytes is not None:
             # rate control: the 4x4 blocks with the largest error gain that fit
@@ -583,6 +709,9 @@ class GopEncoder:
             gain_d = np.where(need_big, big(e - qe), 0).sum(2)
             cost_d = 1.5 + need_big.sum(2)
             gain_c = ebig.sum(2) - cerr
+            if conv_big is not None:     # (after every block that needs it)
+                gain_d = np.where(conv_big.any(2) & ~(big(need & ~unbig(conv_big)).any(2)), 1e-3, gain_d)
+                gain_c = np.where(conv_color, 1e-3, gain_c)
             if forced_big is not None:   # forced rewrites always stay
                 gain_d = np.where(forced_big, np.inf, gain_d)
                 gain_c = np.where(forced_big, np.inf, gain_c)
@@ -598,7 +727,7 @@ class GopEncoder:
             need = unbig(need_big)
             upd_color = upd_color & kc
         upd_det = need_big.any(2)
-        nupd = int(need.sum()) + 4 * int(upd_color.sum())
+        nupd = int(need.sum()) - n_conv + 4 * int(upd_color.sum())
         isz = self.i_size(use_color)
         if allow_i and nupd > prm['force_i'] * self.bh * self.bw:
             self.stats['forced_i'] += 1
@@ -693,7 +822,7 @@ class GopEncoder:
         return bytes(out), (ry, rcb, rcr)
 
     def i_size_max(self):
-        return 1 + CODEBOOK_ENTRIES * 6 + 4 * self.BH * self.BW
+        return 1 + CODEBOOK_BYTES + 4 * self.BH * self.BW
 
     def encode_p_capped(self, fr, cbk, q, ref, vroom, empty=False):
         """encode_p within `vroom` video bytes (the peak-rate window's room for
@@ -726,7 +855,7 @@ class GopEncoder:
         self.stats['rate_capped'] = self.stats.get('rate_capped', 0) + 1
         return res
 
-    def encode(self, rgb_frames, want_model=False, overhead=None):
+    def encode(self, rgb_frames, want_model=False, overhead=None, cbk=None):
         """Encodes one GOP. overhead[k]: the bytes frame k's packet takes besides
         its video (packet header, audio, padding).
 
@@ -740,7 +869,8 @@ class GopEncoder:
         `win - 1` packets (but its I-frame) at most p. Inside the GOP the
         window slides over the real packet sizes."""
         frames = [Frame(f, self.prm['var_thr']) for f in rgb_frames]
-        cbk = self.train(frames)
+        if cbk is None:
+            cbk = self.train(frames)
         G = len(frames)
         overhead = list(overhead) if overhead is not None else [8 + 3] * G
         skippable = self.prm.get('skippable', False)
@@ -772,6 +902,22 @@ class GopEncoder:
                 room = vroom = 1e12
             ref_in = done[-1]['next_ref'] if done else None
             self.force = done[-1]['next_force'] if done else None
+            self.conv = None
+            conv = int(self.prm.get('converge', 0))
+            if conv and k and k >= G - 2 * conv and not (skippable and k % 2 == 1):
+                # The next GOP's I-frame (same codebook) draws every block as nearest to
+                # the source; the P-frames left blocks that changed a little as they were.
+                # Here the last reference frames move a share of those blocks to what an
+                # I-frame draws now, so the I-frame changes little (else the whole
+                # picture changes a little at once: a flicker).
+                left = sum(1 for j in range(k, G) if not (skippable and j % 2 == 1))
+                st0 = dict(self.stats)
+                target = self.encode_i(fr, cbk, q)[1]
+                self.stats = st0
+                drift = (target[0] != ref_in[0]) | (target[1] != ref_in[1]) | (target[2] != ref_in[2])
+                bl = drift.reshape(drift.shape[0] // 4, 4, drift.shape[1] // 4, 4).any((1, 3))
+                pick = (np.add.outer(np.arange(bl.shape[0]) * 7, np.arange(bl.shape[1]) * 3) + k) % left == 0
+                self.conv = np.repeat(np.repeat(bl & pick, 4, 0), 4, 1) & drift
             res = None
             if k:
                 f = shrink.get(k, 1.0)
@@ -811,15 +957,15 @@ class GopEncoder:
         packets = [e['data'] for e in done]
         kinds = [e['kind'] for e in done]
         flags = [e['flag'] for e in done]
-        model = np.stack([yuv_to_rgb555(*e['shown']) for e in done]) if want_model else None
+        model = np.stack([model_rgb555(e['shown'], cbk) for e in done]) if want_model else None
         return packets, kinds, flags, model, self.stats
 
 
 def encode_gop_task(args):
-    frames, height, prm, want_model, overhead = args
+    frames, height, prm, want_model, overhead, cbk = args
     t = time.time()
     enc = GopEncoder(height, prm)
-    packets, kinds, flags, model, stats = enc.encode(frames, want_model, overhead)
+    packets, kinds, flags, model, stats = enc.encode(frames, want_model, overhead, cbk)
     stats['seconds'] = time.time() - t
     return packets, kinds, flags, model, stats
 
@@ -883,6 +1029,20 @@ def adpcm_decode(data, n, pred, index):
     return res
 
 
+def shape9(values):
+    """16-bit samples to the player's 9-bit sound (gbv_audio.c SHAPE, 2.0): steps
+    of 128 with gbamp3's first-order noise shaping; returns the 9-bit values
+    (-256..254), which the GBA plays as a + b on DirectSound A and B."""
+    out = np.zeros(len(values), np.int16)
+    e = 0
+    for i, v in enumerate(values):
+        x = max(-32768, min(32511, int(v) + e))
+        q = (x + 64) >> 7
+        e = x - (q << 7)
+        out[i] = q
+    return out
+
+
 def shape8(values):
     """16-bit samples to 8 bits as the player does (gbv_audio.c shape8, gbamp3's
     GAC output): first-order noise shaping, the error of each sample carried into
@@ -900,13 +1060,16 @@ def shape8(values):
 # --------------------------------------------------------------------------
 # Container
 # --------------------------------------------------------------------------
-FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '24': REFRESH * 2 / 5, '30': REFRESH / 2}
+FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '24': REFRESH * 2 / 5}
+MAX_FPS = Fraction(24)         # faster plays smoothly only for easy videos (30 fps was dropped in 1.3)
 SIZES = {'240x160': (160, 160), '240x136': (136, 136), '240x100': (104, 100)}   # name: (coded height, picture height)
 
 
 def snap_fps(fps, exact):
     if str(fps) in FPS_CHOICES:
         return FPS_CHOICES[str(fps)]
+    if str(fps) == '30':
+        return REFRESH / 2              # (refused below but in tests)
     fps = float(fps)
     f = Fraction(fps).limit_denominator(100000)
     if not exact:
@@ -1115,14 +1278,29 @@ class AudioReader:
     holes or starts late stays in step all the way. exact: the rate the GBA
     really plays (16777216 / timer reload); when it is not the whole number
     ffmpeg made, a sample is repeated or left out now and then (every few
-    seconds at most) so the sound keeps the GBA's time over hours."""
+    seconds at most) so the sound keeps the GBA's time over hours.
 
-    def __init__(self, path, rate, start, duration, gain_db, tmpdir=None, ffmpeg=None, exact=None):
+    level (2.0): 'auto' makes the sound as loud as it can be without
+    clipping (its loudest 1/10000 reaches 90 % of full scale; at most 20 dB
+    louder, at most 6 dB quieter), 'dynamic' first evens out quiet and loud
+    passages (ffmpeg dynaudnorm: speech after an explosion), 'off' keeps the
+    source's level. gain_db is applied on top; peaks above 85 % of full
+    scale are rounded off by a soft limiter instead of clipping. A small
+    speaker and 9-bit output need loud sound: films are often mixed 20 or
+    30 dB below full scale."""
+
+    LEVEL_TARGET = 0.9 * 32767
+    LEVEL_QUANTILE = 0.9999
+    KNEE = 0.85 * 32767
+
+    def __init__(self, path, rate, start, duration, gain_db, tmpdir=None, ffmpeg=None, exact=None, level='off'):
         ss, t = _trim(start, duration)
         self.ratio = float(rate) / float(exact) if exact else 1.0
+        self.level, self.user_gain = level, 10.0 ** (gain_db / 20.0)
+        self.gain = 1.0          # the whole gain (levelling and gain_db), known once decoded
         chain = [f'aresample=async=1000:first_pts=0']
-        if gain_db:
-            chain.append(f'volume={gain_db}dB')
+        if level == 'dynamic':
+            chain.append('dynaudnorm=f=400:g=15:p=0.9:m=8:r=0.25')
         af = ['-af', ','.join(chain)]
         self.file = tempfile.NamedTemporaryFile(prefix='gbv-', suffix='.pcm', dir=tmpdir, delete=False)
         self.err = tempfile.TemporaryFile()
@@ -1149,9 +1327,34 @@ class AudioReader:
             self.data = np.zeros(0, np.int16)
         else:
             self.data = np.memmap(self.file.name, np.int16, 'r', shape=(size,))
+        g = 1.0
+        if self.level != 'off' and len(self.data):
+            hist = np.zeros(32769, np.int64)
+            for i in range(0, len(self.data), 1 << 22):
+                hist += np.bincount(np.abs(np.asarray(self.data[i:i + (1 << 22)], np.int32)), minlength=32769)
+            loud = int(np.searchsorted(np.cumsum(hist), self.LEVEL_QUANTILE * len(self.data)))
+            if loud > 0:
+                g = min(10.0, max(0.5, self.LEVEL_TARGET / loud))
+        self.gain = g * self.user_gain
+
+    def _shape(self, chunk):
+        """The gain and the soft limiter (int32 in, int32 out)."""
+        if self.gain == 1.0:
+            return chunk
+        x = chunk * self.gain
+        k = self.KNEE
+        r = 32767 - k
+        m = np.abs(x)
+        over = m > k
+        if over.any():
+            x[over] = np.sign(x[over]) * (k + r * np.tanh((m[over] - k) / r))
+        return np.round(x).astype(np.int32)
 
     def samples(self, a, n, cancel=None):
-        """Samples a..a+n-1 at the GBA's exact rate (int32), zeros past the end."""
+        """Samples a..a+n-1 at the GBA's exact rate (int32), levelled, zeros past the end."""
+        return self._shape(self._samples(a, n, cancel))
+
+    def _samples(self, a, n, cancel=None):
         self.wait(cancel)
         if self.ratio != 1.0:
             idx = np.floor((np.arange(a, a + n, dtype=np.float64)) * self.ratio).astype(np.int64)
@@ -1177,27 +1380,53 @@ class AudioReader:
             pass
 
 
-def gop_splitter(frames, max_gop, min_gop, scene_thr):
+def gop_splitter(frames, max_gop, min_gop, scene_thr, even=False):
     """Groups frames into GOPs: at most max_gop frames, new GOP at a scene cut,
     i.e. a picture change above scene_thr (mean |dY|) that is also 3 times the
-    recent average change (a zoom or pan changes every frame a lot, but evenly)."""
-    gop = []
+    recent average change (a zoom or pan changes every frame a lot, but evenly).
+    A GOP that reaches max_gop without a cut ends where the picture changed most
+    in its second half. Yields (frames, starts at a cut or the start, the next
+    GOP goes on in the same shot).
+    even: every GOP but the last has an even number of frames (a cut on an odd
+    count waits a frame), so every I-frame and every reference frame has an
+    even number: at 23.89 fps (2.5 refreshes a picture) those are the pictures
+    the player decodes in 3 refreshes, the skippable ones get the 2-refresh slots."""
+    if even:
+        max_gop -= max_gop % 2
+        min_gop += min_gop % 2
+    gop, dys = [], []          # dys[k]: the change into gop[k]
     prev_y = None
     recent = None
+    cut_wait = False
+    at_cut = True              # (the GOP being gathered starts at a cut, or the start)
     for f in frames:
         y = f[::2, ::2].astype(np.float32).mean(-1)
         cut = False
+        dy = 0.0
         if prev_y is not None:
             dy = float(np.abs(y - prev_y).mean())
             cut = dy > scene_thr and (recent is None or dy > 3 * recent) and len(gop) >= min_gop
             recent = dy if recent is None else 0.8 * recent + 0.2 * dy
         prev_y = y
-        if gop and (len(gop) >= max_gop or cut):
-            yield np.stack(gop)
-            gop = []
+        if even and (cut or cut_wait) and len(gop) % 2:
+            cut, cut_wait = False, True       # (the cut's I-frame one picture later)
+        elif cut_wait:
+            cut, cut_wait = True, False
+        if gop and cut:
+            yield np.stack(gop), at_cut, False
+            at_cut = True
+            gop, dys = [], []
+        elif len(gop) >= max_gop:
+            lo = max(min_gop, max_gop // 2, 1)
+            cand = [k for k in range(lo, len(gop)) if not (even and k % 2)]
+            k = max(cand, key=lambda c: dys[c]) if cand else len(gop)
+            yield np.stack(gop[:k]), at_cut, True
+            at_cut = False
+            gop, dys = gop[k:], dys[k:]
         gop.append(f)
+        dys.append(dy)
     if gop:
-        yield np.stack(gop)
+        yield np.stack(gop), at_cut, False
 
 
 def info_main(paths):
@@ -1214,7 +1443,7 @@ def info_main(paths):
         fps = h['fps_num'] / h['fps_den']
         print(f'{path}: format {h["major"]}.{h["minor"]}, 240x{h["height"]} at line {h["y_offset"]}, '
               f'{h["frames"]} frames at {fps:.3f} fps ({h["frames"] / fps:.1f} s), '
-              f'audio {["none", "PCM", "IMA ADPCM"][h["audio_format"]]} {h["audio_rate"]} Hz, '
+              f'audio {["none", "PCM", "IMA ADPCM", "GAC"][h["audio_format"]]} {h["audio_rate"]} Hz, '
               f'{h["index_count"]} keyframes, skippable frames {"yes" if h["flags"] & FLAG_SKIPPABLE else "no"}, '
               f'peak {h["peak_bytes"] / 1024:.0f} KiB per second, data {h["data_bytes"]} bytes, encoder "{h["encoder"]}"')
     return 1 if bad else 0
@@ -1237,12 +1466,29 @@ def build_parser():
     ap.add_argument('--fit', choices=['bars', 'crop', 'stretch', 'pad'], default='bars',
                     help='how the source fills the size: bars (keep the whole picture, black bars; default), '
                          'crop (fill, cut the edges), stretch')
-    ap.add_argument('--fps', default='20',
-                    help='frame rate: 15, 20 (default), 24 or 30 (59.7275 / 4, / 3, / 2.5, / 2); other values are snapped to '
+    ap.add_argument('--fps', default='24',
+                    help='frame rate: 15, 20 or 24 (default) (59.7275 / 4, / 3, / 2.5); other values up to 24 are snapped to '
                          '59.7275/k when within 1%%')
     ap.add_argument('--exact-fps', action='store_true', help='do not snap the frame rate to the GBA refresh')
+    ap.add_argument('--gba-24', action='store_true',
+                    help='at 24 fps, use the GBA\'s 23.89 fps (2.5 refreshes a picture) also for a film made at 23.976 '
+                         'or 24 fps (a picture is then left out every 12 / 9 s)')
+    # (tests only: files faster than 24 fps, as 1.2 and before made them, which the player still plays)
+    ap.add_argument('--test-fast-fps', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--height', type=int, help='coded picture height (multiple of 8, <= 160); overrides --size')
-    ap.add_argument('--keyint', type=float, default=2.0, help='longest GOP in seconds (keyframe interval, default 2)')
+    ap.add_argument('--keyint', type=float, default=4.0,
+                    help='longest GOP in seconds (keyframe interval, default 4; a GOP that reaches it ends where the picture '
+                         'changes most in its second half)')
+    ap.add_argument('--warm-codebook', type=float, default=0.05,
+                    help='a new codebook in the middle of a shot starts from the old one when that ends within this much '
+                         'more error than one started afresh (default 0.05)')
+    ap.add_argument('--converge', type=float, default=0.7,
+                    help='seconds before an I-frame that keeps the codebook in which the picture is moved, a little at a '
+                         'time, to what the I-frame draws (default 0.7; 0: off)')
+    ap.add_argument('--keep-codebook', type=float, default=0.5,
+                    help='a GOP that does not start at a scene cut keeps the codebook of the one before when that fits its '
+                         'pictures within this much more error than a new one (default 0.5: 50%%; 0: always a new one): '
+                         'an I-frame with a new codebook draws a quiet picture a little differently, a flicker')
     ap.add_argument('--min-keyint', type=int, default=0,
                     help='shortest GOP in frames at a scene cut (default: one second of frames)')
     ap.add_argument('--scene', type=float, default=28.0, help='scene-cut threshold (mean |dY|); 0 = off')
@@ -1259,11 +1505,16 @@ def build_parser():
     ap.add_argument('--peak-rate', type=float, default=DEFAULT_PEAK_RATE,
                     help='peak rate cap in KiB/s: the most the player reads in any one second (whole stream: '
                          'picture, sound and padding); default 104 (about 88 KiB/s of picture with ADPCM 32768 Hz); 0 = no cap')
-    ap.add_argument('--audio', choices=['none', 'pcm', 'adpcm'], default='adpcm', help='sound format (mono; default adpcm)')
+    ap.add_argument('--audio', choices=['none', 'pcm', 'adpcm', 'gac'], default='gac',
+                    help='sound format (mono): gac (default; gbamp3\'s GAC codec, about 9.3 KiB/s at 32768 Hz), adpcm (4-bit '
+                         'IMA ADPCM, 16 KiB/s), pcm (8-bit), none')
     ap.add_argument('--rate', type=int, default=32768,
                     help='audio rate in Hz (default 32768, the GBA sound output\'s own rate; e.g. 10512, 13379, '
                          '18157, 21024, 26758)')
-    ap.add_argument('--gain', type=float, default=0.0, help='audio gain in dB')
+    ap.add_argument('--gain', type=float, default=0.0, help='audio gain in dB (on top of --level)')
+    ap.add_argument('--level', choices=['auto', 'dynamic', 'off'], default='auto',
+                    help='sound level: auto (default; as loud as it goes without clipping), dynamic (also evens out '
+                         'quiet and loud passages), off (as in the source)')
     ap.add_argument('--title', default='', help='title stored in the header (default: the input file name)')
     ap.add_argument('--filter', default='', help='extra ffmpeg video filter after scaling')
     ap.add_argument('--start', type=float, default=0.0, help='start at this time of the input (seconds)')
@@ -1292,6 +1543,26 @@ def parse_options(argv):
         raise ConvertError('start and duration must not be negative')
     a.coded_height, a.picture_height = height, picture
     return a
+
+
+FILM_FPS = (Fraction(24000, 1001), Fraction(24))
+
+
+def film_fps(a, fps):
+    """The frame rate for --fps 24: a film made at 23.976 or 24 fps keeps its
+    own rate (every picture, at its own speed; the player shows each for 2 or
+    3 refreshes, a picture a refresh shorter about every 5 s); anything else
+    the GBA's 23.89 (2.5 refreshes)."""
+    if a.gba_24 or a.exact_fps or fps != FPS_CHOICES['24']:
+        return fps
+    try:
+        src = probe(a.input)['fps']
+    except ConvertError:
+        return fps
+    for f in FILM_FPS:
+        if abs(src - float(f)) < 0.01:
+            return f
+    return fps
 
 
 def _expected_frames(a, fps):
@@ -1355,11 +1626,14 @@ def convert(a, progress=None, cancel=None):
     for k in ('threshold', 'codebook', 'seg_slack', 'color_slack', 'var_thr'):
         if getattr(a, k) is not None:
             prm[k] = getattr(a, k)
-    fps = snap_fps(a.fps, a.exact_fps)
+    fps = film_fps(a, snap_fps(a.fps, a.exact_fps))
+    if fps > MAX_FPS * Fraction(1001, 1000) and not a.test_fast_fps:
+        raise ConvertError('frame rate at most 24: faster plays smoothly only for easy videos')
     win = max(1, int(round(float(fps))))                  # the peak-rate window: one second of frames
     peak_bytes = int(a.peak_rate * 1024) if a.peak_rate > 0 else 0
     prm.update(skippable=a.skippable, peak_bytes=peak_bytes, win=win, fps=float(fps), motion=not a.no_motion,
-               force_i=a.force_i, i_weight=3.0, train_max=20000, kmeans_iter=12, mc_max_updates=6)
+               force_i=a.force_i, i_weight=3.0, train_max=20000, kmeans_iter=12, mc_max_updates=6,
+               keep_cbk=a.keep_codebook, warm_cbk=a.warm_codebook)
     max_gop = max(1, int(round(float(fps) * a.keyint)))
     min_gop = a.min_keyint or win
     if peak_bytes:
@@ -1372,15 +1646,29 @@ def convert(a, progress=None, cancel=None):
     if not os.path.isdir(outdir):
         raise ConvertError(f'{outdir}: no such folder')
 
-    afmt = {'none': AUDIO_NONE, 'pcm': AUDIO_PCM8, 'adpcm': AUDIO_ADPCM4}[a.audio]
+    afmt = {'none': AUDIO_NONE, 'pcm': AUDIO_PCM8, 'adpcm': AUDIO_ADPCM4, 'gac': AUDIO_GAC}[a.audio]
     reload = int(round(GBA_CLOCK / a.rate)) if afmt else 0
     exact_rate = Fraction(GBA_CLOCK, reload) if afmt else Fraction(0)
 
     def samples_until(n):
         return int(Fraction(n) * exact_rate / fps) if afmt else 0
 
+    gac_sound = {}       # frame -> its GAC sound (coded with the GOP's task, written with its packet)
+
+    def gac_code(f0, n):
+        """GAC sound of frames f0..f0+n-1, all packets in parallel (gacv)."""
+        s0, s1 = samples_until(f0), samples_until(f0 + n)
+        x = np.asarray(audio.samples(s0, s1 - s0 + 2048 + gacv.UNIT, cancelled), np.int64)
+        starts = [samples_until(f) - s0 for f in range(f0, f0 + n)]
+        counts = [samples_until(f + 1) - samples_until(f) for f in range(f0, f0 + n)]
+        for f, b in zip(range(f0, f0 + n), gacv.encode_packets(x, starts, counts)):
+            gac_sound[f] = b
+
     def overhead(f0, n):
         """Bytes besides the video of the packets of frames f0..f0+n-1 (+3: video padding)."""
+        if afmt == AUDIO_GAC:
+            gac_code(f0, n)
+            return [gbvfile.PKT_HEADER + gbvfile.pad4(len(gac_sound[f])) + 3 for f in range(f0, f0 + n)]
         return [gbvfile.PKT_HEADER + gbvfile.pad4(gbvfile.audio_bytes(afmt, samples_until(f + 1) - samples_until(f))) + 3
                 for f in range(f0, f0 + n)]
 
@@ -1399,7 +1687,7 @@ def convert(a, progress=None, cancel=None):
             raise ConvertError(f'cannot write in {outdir}: {e.strerror or e}')
         tmp_name, data = tmp.name, tmp
         if afmt:
-            audio = AudioReader(a.input, a.rate, a.start, a.duration, a.gain, outdir, ffmpeg, exact_rate)
+            audio = AudioReader(a.input, a.rate, a.start, a.duration, a.gain, outdir, ffmpeg, exact_rate, a.level)
         model_f = open(a.model, 'wb') if a.model else None
 
         def write(b):
@@ -1420,10 +1708,15 @@ def convert(a, progress=None, cancel=None):
                     chunk = audio.samples(st['audio_pos'], n, cancelled)
                     if afmt == AUDIO_PCM8:
                         abytes = np.clip(np.round(chunk / 256.0), -128, 127).astype(np.int8).tobytes()
+                    elif afmt == AUDIO_GAC:
+                        abytes = gac_sound.pop(st['frame_no'])
                     else:   # one continuous IMA ADPCM stream; each packet holds whole bytes
                         abytes, p2, i2 = adpcm_encode(chunk, *st['adpcm'])
                         st['adpcm'] = (p2, i2)
-                hdr = struct.pack('<BBHI', kind, flag, n, len(v))
+                if afmt == AUDIO_GAC:                   # (u16 video bytes, u16 sound bytes)
+                    hdr = struct.pack('<BBHHH', kind, flag, n, len(v), len(abytes))
+                else:
+                    hdr = struct.pack('<BBHI', kind, flag, n, len(v))
                 pkt = hdr + abytes + bytes(-len(abytes) % 4) + v + bytes(-len(v) % 4)
                 if len(pkt) > MAX_PACKET:
                     raise ConvertError(f'packet of frame {st["frame_no"]} is {len(pkt)} bytes (> {MAX_PACKET})')
@@ -1439,15 +1732,51 @@ def convert(a, progress=None, cancel=None):
                 progress(dict(frames=st['frame_no'], expected=expected, seconds=time.time() - t0))
 
         reader = FrameReader(a.input, fps, height, a.fit, a.start, a.duration, a.filter, picture, ffmpeg)
-        gops = gop_splitter(reader, max_gop, min_gop, a.scene if a.scene > 0 else 1e9)
+        half = Fraction(REFRESH / fps).denominator == 2      # 24 fps: pictures of 2 and 3 refreshes in turn
+        gops = gop_splitter(reader, max_gop, min_gop, a.scene if a.scene > 0 else 1e9, even=half)
         want_model = model_f is not None
         submitted = 0
 
-        def task(g):
+        prev_cbk = None
+
+        def decide(gc):
+            # The codebooks one after the other here, the GOPs in parallel. An I-frame
+            # with a new codebook draws the whole picture again a little differently:
+            # in the middle of a shot that shows as a flicker. So a GOP that does not
+            # start at a cut keeps the codebook of the one before while it still fits
+            # (prm keep_cbk); then the GOP before moves its last pictures, a little at
+            # a time, to what the I-frame will draw (prm converge).
+            nonlocal prev_cbk
+            g, at_cut, goes_on = gc
+            trainer = GopEncoder(height, prm)
+            cbk = trainer.train([Frame(f, prm['var_thr']) for f in g], None if at_cut else prev_cbk)
+            kept = bool(trainer.stats.get('cbk_kept', 0))
+            totals['cbk_kept'] = totals.get('cbk_kept', 0) + kept
+            prev_cbk = cbk
+            return g, cbk, kept
+
+        def task(item, next_keeps):
             nonlocal submitted
-            t = (g, height, prm, want_model, overhead(submitted, len(g)))
+            g, cbk, _ = item
+            gp = prm
+            if next_keeps and a.converge > 0:
+                gp = dict(prm, converge=int(round(a.converge * float(fps) / 2)))   # (reference frames)
+            t = (g, height, gp, want_model, overhead(submitted, len(g)), cbk)
             submitted += len(g)
             return t
+
+        def tasks():
+            """The GOPs' tasks in order, each when the next GOP's codebook is known."""
+            held = None
+            for gc in gops:
+                if cancelled():
+                    raise Cancelled()
+                item = decide(gc)
+                if held is not None:
+                    yield task(held, item[2])
+                held = item
+            if held is not None:
+                yield task(held, False)
 
         def wait_result(fut):
             while True:
@@ -1458,17 +1787,13 @@ def convert(a, progress=None, cancel=None):
                         raise Cancelled()
 
         if a.workers <= 1:
-            for g in gops:
-                if cancelled():
-                    raise Cancelled()
-                put_gop(encode_gop_task(task(g)))
+            for t in tasks():
+                put_gop(encode_gop_task(t))
         else:
             ex = _pool(a.workers)
             pending = []
-            for g in gops:
-                if cancelled():
-                    raise Cancelled()
-                pending.append(ex.submit(encode_gop_task, task(g)))
+            for t in tasks():
+                pending.append(ex.submit(encode_gop_task, t))
                 while len(pending) > 2 * a.workers:
                     put_gop(wait_result(pending.pop(0)))
             for f in pending:
@@ -1483,6 +1808,7 @@ def convert(a, progress=None, cancel=None):
         warnings = []
         if audio is not None:
             audio.wait(cancelled)
+            audio_gain = audio.gain
             if audio.silent:
                 warnings.append('no sound in the input: the file has silence')
                 print('warning: no audio stream, writing silence', file=sys.stderr)
@@ -1501,7 +1827,7 @@ def convert(a, progress=None, cancel=None):
         info = dict(width=W, height=height, fps_num=fps.numerator, fps_den=fps.denominator, frames=frames,
                     audio_format=afmt, audio_rate=a.rate if afmt else 0, audio_reload=reload,
                     index_offset=index_offset, index_count=len(index), data_offset=data_offset, data_bytes=pos,
-                    codebook=prm['codebook'], max_packet=st['max_packet'], video_mode=VIDEO_MODE_VQ,
+                    codebook=prm['codebook'], max_packet=st['max_packet'], video_mode=VIDEO_MODE_VQ8,
                     flags=FLAG_SKIPPABLE if a.skippable else 0, audio_samples=st['audio_pos'],
                     y_offset=((160 - height) // 2) & ~1, peak_bytes=peak_bytes, picture_height=picture,
                     encoder=f'gbvconv {VERSION} q={a.quality} t={prm["threshold"]:g}', title=title)
@@ -1557,7 +1883,8 @@ def convert(a, progress=None, cancel=None):
     summary = dict(input=str(a.input), output=str(a.output), frames=frames, seconds=round(secs, 3),
                    fps=f'{fps.numerator}/{fps.denominator}', fps_float=round(float(fps), 4), height=height,
                    picture_height=picture, fit=a.fit, quality=a.quality, params={k: v for k, v in prm.items()},
-                   audio=a.audio, audio_rate=a.rate if afmt else 0, gops=len(index), bytes=total,
+                   audio=a.audio, audio_rate=a.rate if afmt else 0, audio_level=a.level if afmt else 'off',
+                   audio_gain_db=round(20 * math.log10(audio_gain), 2) if afmt else 0.0, gops=len(index), bytes=total,
                    kib_per_s=round(total / 1024 / secs, 2), mib_per_min=round(total / 1048576 / secs * 60, 3),
                    video_kib_per_s=round(vbytes / 1024 / secs, 2), audio_kib_per_s=round(abytes / 1024 / secs, 2),
                    max_packet=st['max_packet'], peak_window_frames=win, peak_window_bytes=peak1,

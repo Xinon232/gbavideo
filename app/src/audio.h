@@ -15,7 +15,9 @@ int audio_running(void);
 unsigned audio_space(void);
 unsigned audio_queued(void);
 /* Adds n samples; abs_end is the sound position after them. */
-void audio_push(const int8_t *samples, unsigned n, uint32_t abs_end);
+/* 9-bit sound (2.0): every sample is two signed 8-bit halves, a for
+ * DirectSound A and b for B (both at 100%: a + b is heard). */
+void audio_push(const int8_t *a, const int8_t *b, unsigned n, uint32_t abs_end);
 /* Sound position of the next sample the interrupt will hand to the FIFO. */
 uint32_t audio_abs_rd(void);
 /* While stopped: makes abs the next sample to play (drops what is before it,

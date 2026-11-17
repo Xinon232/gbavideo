@@ -30,6 +30,7 @@ void input_reset(void) {
 
 unsigned input_frame(void) {
   uint32_t v = vblank_count;
+  if (v - last_vbl > STATS->input_gap_max && v - last_vbl < 600) STATS->input_gap_max = v - last_vbl;
   unsigned seen = take_seen();
   unsigned held = keys_held();
   if (guard && !previous && v - quiet_since >= INPUT_QUIET) { guard = 0; STATS->guard = 0; }

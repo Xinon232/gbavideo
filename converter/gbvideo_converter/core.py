@@ -15,13 +15,15 @@ import gbvconv
 
 SIZES = [('240x160', '240x160 (full screen)'), ('240x136', '240x136 (16:9)'), ('240x100', '240x100 (2.4:1 cinema)')]
 FITS = [('bars', 'Black bars (whole picture)'), ('crop', 'Crop to fill'), ('stretch', 'Stretch')]
-FPS = [('15', '15 fps'), ('20', '20 fps'), ('24', '24 fps'), ('30', '30 fps')]
+FPS = [('15', '15 fps'), ('20', '20 fps'), ('24', '24 fps')]
 QUALITIES = [('low', 'Low (smaller)'), ('medium', 'Medium'), ('high', 'High (larger)')]
-AUDIO = [('adpcm', 'IMA ADPCM (4-bit)'), ('pcm', 'PCM (8-bit)'), ('none', 'No sound')]
+AUDIO = [('gac', 'GAC (recommended)'), ('adpcm', 'IMA ADPCM (4-bit)'), ('pcm', 'PCM (8-bit)'), ('none', 'No sound')]
+LEVELS = [('auto', 'Louder (recommended)'), ('dynamic', 'Louder, even out quiet and loud parts'), ('off', 'As in the video')]
 RATES = list(gbvconv.AUDIO_RATES)
 
-DEFAULTS = dict(size='240x160', fit='bars', fps='20', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
-                skippable=True, audio='adpcm', rate=32768, gain=0.0, copy_srt=True)
+DEFAULTS = dict(size='240x160', fit='bars', fps='24', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
+                skippable=True, audio='gac', level='auto', rate=32768, gain=0.0, copy_srt=True)
+SETTINGS_VERSION = 3           # 2.0: GAC and levelling the new defaults (2), 24 fps (3): saved older settings take them
 
 
 def clean_settings(s):
@@ -53,6 +55,8 @@ def clean_settings(s):
         out['quality'] = DEFAULTS['quality']
     if out['audio'] not in dict(AUDIO):
         out['audio'] = DEFAULTS['audio']
+    if out['level'] not in dict(LEVELS):
+        out['level'] = DEFAULTS['level']
     if not 4000 <= out['rate'] <= 65536:
         out['rate'] = DEFAULTS['rate']
     if out['peak_rate'] != 0 and not 16 <= out['peak_rate'] <= 4096:
@@ -97,7 +101,7 @@ class Job:
              '--quality', s['quality'], '--peak-rate', f'{s["peak_rate"]:g}',
              '--skippable' if s['skippable'] else '--no-skippable', '--audio', s['audio']]
         if s['audio'] != 'none':
-            a += ['--rate', str(s['rate'])]
+            a += ['--rate', str(s['rate']), '--level', s['level']]
         if s['gain']:
             a += ['--gain', f'{s["gain"]:g}']
         a += ['--title', self.title]
@@ -140,7 +144,7 @@ def command_line(argv):
 _FILM_VIDEO_KIBS = 47.0
 _SIZE_F = {'240x160': 1.0, '240x136': 0.89, '240x100': 0.72}
 _QUALITY_F = {'low': 0.92, 'medium': 1.0, 'high': 1.23}
-_FPS_F = {'15': 0.99, '20': 1.0, '24': 1.09, '30': 1.2}
+_FPS_F = {'15': 0.99, '20': 1.0, '24': 1.09}
 _SKIP_F = 1.22
 _WORST_VIDEO_KIBS = 230.0        # colour noise, all I-frames, 240x160 at 20 fps
 
@@ -150,7 +154,8 @@ def estimate(settings, seconds):
     conversion of `seconds`; typical is a film like the Phase 0 one."""
     s = clean_settings(settings)
     fps = float(gbvconv.FPS_CHOICES[s['fps']])
-    audio = {'adpcm': s['rate'] / 2.0, 'pcm': float(s['rate']), 'none': 0.0}[s['audio']] / 1024
+    # GAC: about 9.3 KiB/s at 32768 Hz (a film clip, 2.0)
+    audio = {'gac': s['rate'] * 0.29, 'adpcm': s['rate'] / 2.0, 'pcm': float(s['rate']), 'none': 0.0}[s['audio']] / 1024
     overhead = (8 + 3) * fps / 1024 + 0.3           # packet headers, padding, index
     f = _SIZE_F[s['size']] * _QUALITY_F[s['quality']] * _FPS_F[s['fps']] * (_SKIP_F if s['skippable'] else 1.0)
     typical = _FILM_VIDEO_KIBS * f + audio + overhead
