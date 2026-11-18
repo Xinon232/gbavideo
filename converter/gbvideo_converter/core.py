@@ -13,17 +13,17 @@ import numpy as np
 from . import _here  # noqa: F401  (gbvconv is on the path)
 import gbvconv
 
-SIZES = [('240x160', '240x160 (full screen)'), ('240x136', '240x136 (16:9)'), ('240x100', '240x100 (2.4:1 cinema)')]
+SIZES = [('auto', 'Auto (fits the video)'), ('240x160', '240x160 (full screen)'), ('240x136', '240x136 (16:9)'), ('240x100', '240x100 (2.4:1 cinema)')]
 FITS = [('bars', 'Black bars (whole picture)'), ('crop', 'Crop to fill'), ('stretch', 'Stretch')]
 FPS = [('15', '15 fps'), ('20', '20 fps'), ('24', '24 fps')]
 QUALITIES = [('low', 'Low (smaller)'), ('medium', 'Medium'), ('high', 'High (larger)')]
-AUDIO = [('gac', 'GAC (recommended)'), ('adpcm', 'IMA ADPCM (4-bit)'), ('pcm', 'PCM (8-bit)'), ('none', 'No sound')]
+AUDIO = [('gac', 'GAC'), ('none', 'No sound')]   # 3.0: ADPCM and PCM only on the command line (tests)
 LEVELS = [('auto', 'Louder (recommended)'), ('dynamic', 'Louder, even out quiet and loud parts'), ('off', 'As in the video')]
 RATES = list(gbvconv.AUDIO_RATES)
 
-DEFAULTS = dict(size='240x160', fit='bars', fps='24', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
+DEFAULTS = dict(size='auto', fit='bars', fps='24', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
                 skippable=True, audio='gac', level='auto', rate=32768, gain=0.0, copy_srt=True)
-SETTINGS_VERSION = 3           # 2.0: GAC and levelling the new defaults (2), 24 fps (3): saved older settings take them
+SETTINGS_VERSION = 4           # 2.0: GAC and levelling the new defaults (2), 24 fps (3); 3.0: Auto size, peak rate 160 (4): saved older settings take them
 
 
 def clean_settings(s):
@@ -142,7 +142,7 @@ def command_line(argv):
 # frames). Content changes it a lot: a still picture needs a quarter, noise or
 # fast pans run into the cap.
 _FILM_VIDEO_KIBS = 47.0
-_SIZE_F = {'240x160': 1.0, '240x136': 0.89, '240x100': 0.72}
+_SIZE_F = {'auto': 0.89, '240x160': 1.0, '240x136': 0.89, '240x100': 0.72}   # (auto: a 16:9 film)
 _QUALITY_F = {'low': 0.92, 'medium': 1.0, 'high': 1.23}
 _FPS_F = {'15': 0.99, '20': 1.0, '24': 1.09}
 _SKIP_F = 1.22
@@ -217,7 +217,7 @@ def grab(path, t, info, settings=None, want_source=True, max_w=960, max_h=540):
             outs.append(('source', sw, sh))
         if settings is not None:
             s = clean_settings(settings)
-            height, picture = gbvconv.SIZES[s['size']]
+            height, picture = gbvconv.size_of(s['size'], s['fit'], info.get('width', 0), info.get('height', 0))
             chains.append(gbvconv.scale_filter(height, s['fit'], picture) + ',format=rgb24')
             outs.append(('gba', 240, height))
         if not chains:
@@ -240,7 +240,7 @@ def gba_screen(pic, settings):
     """The 240x160 GBA screen with the picture (240 x coded height) where the
     player puts it, in the GBA's 5-bit colour."""
     s = clean_settings(settings)
-    height, _ = gbvconv.SIZES[s['size']]
+    height = pic.shape[0] if pic is not None else 160   # (3.0: Auto sizes from the source)
     screen = np.zeros((160, 240, 3), np.uint8)
     if pic is not None:
         y = ((160 - height) // 2) & ~1
@@ -253,7 +253,7 @@ def encoded_picture(pic, settings):
     """The picture as the GBA shows it after encoding (a keyframe of a GOP of
     one frame, with the settings' quality): 240 x coded height RGB."""
     s = clean_settings(settings)
-    height, _ = gbvconv.SIZES[s['size']]
+    height = pic.shape[0]
     prm = dict(gbvconv.PRESETS[s['quality']])
     prm.update(skippable=False, peak_bytes=0, win=20, fps=20.0, motion=False, force_i=0.7, i_weight=3.0,
                train_max=20000, kmeans_iter=12, mc_max_updates=6)

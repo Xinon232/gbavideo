@@ -13,8 +13,12 @@
  * FNV-1a of all bytes before it. A video record: two 32-bit hashes of the
  * file name (FNV-1a and djb2), the 64-bit file size, the bookmark (frame,
  * 0xFFFFFFFF: none, and its time in ms), a use stamp (0: free; the least
- * recently used record is reused when all are taken), the angle, flags and
- * the subtitle timing (10 ms units).
+ * recently used record is reused when all are taken), the angle (bits 0-1;
+ * 3.0: bits 2-3 the screen mode, SCREEN_*), flags (SUBF_*; 3.0: the
+ * subtitle size, position and style of the video) and the subtitle timing
+ * (10 ms units). 3.0: the settings' widescreen and sub_* hold the defaults
+ * for videos played for the first time (with def_angle, def_sub_off); a
+ * record without SUBF_LOOK (2.x) takes them over on loading.
  *
  * Subtitle links ("Import Subtitles"): SUBLINKS.DAT in the same folder,
  * keyed like the records: record i has sectors 2i and 2i + 1, two copies of
@@ -34,16 +38,19 @@ enum { ANGLE_NORMAL, ANGLE_RIGHT, ANGLE_LEFT, ANGLE_UPSIDE_DOWN };
 enum { SUB_SMALL, SUB_MEDIUM, SUB_BIG };
 enum { SUB_TOP, SUB_BOTTOM };
 enum { SUB_BORDER, SUB_BARS, SUB_HALF };
+enum { SCREEN_ORIGINAL, SCREEN_ZOOM, SCREEN_STRETCH, SCREEN_FILL };   /* 3.0 */
 
 struct settings {
   uint8_t lock_screen;      /* LOCK_SCREEN_OFF (default) / LOCK_SCREEN_ON */
   uint8_t seek_step;        /* index into seek_steps (default 1: 10 s) */
   uint8_t frame_mode;       /* FRAME_FULL / HALF / AUTO (default) */
-  uint8_t widescreen;       /* 0 Original (default), 1 Zoom */
+  uint8_t widescreen;       /* 3.0: default screen mode for new videos (SCREEN_*; 2.x: Original / Zoom for all) */
   uint8_t boost_on;         /* Volume Boost Off (default) / On */
   uint8_t boost_level;      /* 0..3 */
-  uint8_t sub_size, sub_pos, sub_style;   /* Phase 3 (Medium, Bottom, Border) */
-  uint8_t reserved[23];
+  uint8_t sub_size, sub_pos, sub_style;   /* 3.0: defaults for new videos (Medium, Bottom, Border; 2.x: for all) */
+  uint8_t def_angle;        /* 3.0: default angle for new videos */
+  uint8_t def_sub_off;      /* 3.0: 1: subtitles Off for new videos (0: on when a subtitle file is there) */
+  uint8_t reserved[21];
 };
 
 struct video_rec {
@@ -60,7 +67,18 @@ struct video_rec {
  * when a subtitle file is linked or found beside the video). */
 #define SUBF_ON 1u
 #define SUBF_SET 2u
+#define SUBF_LOOK 4u        /* 3.0: bits 3-4 size, 5 position, 6-7 style are the video's */
 #define SUB_TIMING_MAX 30000   /* +-300 s */
+static inline unsigned rec_angle(const struct video_rec *r) { return r->angle & 3u; }
+static inline unsigned rec_screen(const struct video_rec *r) { return (r->angle >> 2) & 3u; }
+static inline unsigned rec_sub_size(const struct video_rec *r) { return (r->flags >> 3) & 3u; }
+static inline unsigned rec_sub_pos(const struct video_rec *r) { return (r->flags >> 5) & 1u; }
+static inline unsigned rec_sub_style(const struct video_rec *r) { return (r->flags >> 6) & 3u; }
+static inline void rec_set_angle(struct video_rec *r, unsigned a) { r->angle = (uint8_t)((r->angle & ~3u) | (a & 3u)); }
+static inline void rec_set_screen(struct video_rec *r, unsigned m) { r->angle = (uint8_t)((r->angle & 3u) | (m & 3u) << 2); }
+static inline void rec_set_look(struct video_rec *r, unsigned size, unsigned pos, unsigned style) {
+  r->flags = (uint8_t)((r->flags & (SUBF_ON | SUBF_SET)) | SUBF_LOOK | (size & 3u) << 3 | (pos & 1u) << 5 | (style & 3u) << 6);
+}
 
 struct save_image {
   char magic[8];

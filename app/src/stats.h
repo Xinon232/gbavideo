@@ -13,10 +13,10 @@
 #define GBV_STATS_TEXT (GBV_STATS_ADDR + 0xC00u)   /* last message on screen, NUL terminated */
 #define GBV_STATS_SUB (GBV_STATS_ADDR + 0x900u)    /* the subtitle text on screen (lines separated by '\n') */
 
-enum { ST_BOOT, ST_PICKER, ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_ENDED, ST_ERROR, ST_FILE_ERROR, ST_MENU };
+enum { ST_BOOT, ST_PICKER, ST_PLAYING, ST_PAUSED, ST_SEEKING, ST_ENDED, ST_ERROR, ST_FILE_ERROR, ST_MENU, ST_SPEEDTEST_DONE };
 /* UI screens (stats->screen); ST_PICKER is the file list's state. */
 enum { SCR_NONE, SCR_LIST, SCR_PROMPT, SCR_MENU, SCR_ANGLE, SCR_SEEK, SCR_SETTINGS, SCR_CHOICE, SCR_ABOUT,
-       SCR_PLAYBACK, SCR_MESSAGE, SCR_SLEEP, SCR_SUBS, SCR_IMPORT };
+       SCR_PLAYBACK, SCR_MESSAGE, SCR_SLEEP, SCR_SUBS, SCR_IMPORT, SCR_DEFAULTS };
 
 struct gbv_seek_log {          /* one seek */
   uint32_t from_frame;         /* picture on screen when the key was pressed */
@@ -68,9 +68,11 @@ struct gbv_stats {
   uint32_t sub_cut, sub_inplace, sub_work_max, sub_t;                /* 1024: cues with lines left out; drawn in place; longest piece of work (cycles); subtitle time (cs) */
   uint32_t resyncs, links_saved, sub_timing, refills_lost;          /* 1040: stream started again after the menu used the ring; links saved; timing (cs); sound refills lost (interrupts off too long: samples skipped to stay in step) */
   uint32_t snd_packets, snd_cycles, snd_max, input_gap_max;         /* 1056: packets' sound decoded; their cycles; the most for one; most refreshes between two key reads */
+  uint32_t flips, flip_line_max, pal_loads, pal_spills;              /* 1072: buffer swaps; latest scanline at a swap; palette loads; ones that ended outside the VBlank (a visible line drawn with part of the old palette) */
+  uint32_t speed16, speed4, speed64, speed1, speedj, speed_pad[3];  /* 1088: speed test ROM (KiB/s): 16 / 4 / 64 / 1 sectors at a time, 16 at random places */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
-_Static_assert(sizeof(struct gbv_stats) == 1072, "stats layout");
+_Static_assert(sizeof(struct gbv_stats) == 1120, "stats layout");
 
 #define STATS ((volatile struct gbv_stats *)GBV_STATS_ADDR)
 #endif

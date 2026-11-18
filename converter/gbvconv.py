@@ -34,7 +34,7 @@ from fractions import Fraction
 
 import numpy as np
 
-VERSION = '2.0'
+VERSION = '3.0'
 W = 240
 GBA_CLOCK = 16777216
 CYCLES_PER_REFRESH = 280896
@@ -1065,6 +1065,24 @@ MAX_FPS = Fraction(24)         # faster plays smoothly only for easy videos (30 
 SIZES = {'240x160': (160, 160), '240x136': (136, 136), '240x100': (104, 100)}   # name: (coded height, picture height)
 
 
+def auto_size(width, height, fit):
+    """(coded height, picture height) of --size auto (3.0): a source wider
+    than 3:2 converted with black bars keeps only its picture lines (16:9:
+    136, 2.39:1: 100), the player draws the bars (and its Zoom, Stretch and
+    Fill fill the screen with them); 3:2 and narrower, or another fit:
+    240x160. The picture height is even, the coded one a multiple of 8."""
+    if fit not in ('bars', 'pad') or not width or not height or width * 2 <= height * 3:
+        return 160, 160
+    ph = int(round(240 * height / width))
+    ph = max(48, min(160, ph + (ph & 1)))
+    return (ph + 7) // 8 * 8, ph
+
+
+def size_of(name, fit, width=0, height=0):
+    """(coded height, picture height) of a --size choice."""
+    return auto_size(width, height, fit) if name == 'auto' else SIZES[name]
+
+
 def snap_fps(fps, exact):
     if str(fps) in FPS_CHOICES:
         return FPS_CHOICES[str(fps)]
@@ -1452,7 +1470,7 @@ def info_main(paths):
 # --------------------------------------------------------------------------
 # Options and the conversion (shared by this command line and the window)
 # --------------------------------------------------------------------------
-DEFAULT_PEAK_RATE = 104.0        # KiB/s, the whole stream (docs/gbvideo-format.md)
+DEFAULT_PEAK_RATE = 160.0        # KiB/s, the whole stream (docs/gbvideo-format.md; 3.0: was 104)
 AUDIO_RATES = (10512, 13379, 18157, 21024, 26758, 32768)
 
 
@@ -1461,8 +1479,9 @@ def build_parser():
                                  epilog='gbvconv.py --info FILE... prints what a .gbvideo file holds.')
     ap.add_argument('input')
     ap.add_argument('output')
-    ap.add_argument('--size', choices=list(SIZES), default='240x160',
-                    help='picture size: 240x160 full screen (default), 240x136 16:9, 240x100 2.4:1')
+    ap.add_argument('--size', choices=['auto', *SIZES], default='auto',
+                    help='picture size: auto (default: a widescreen source with black bars keeps only its picture '
+                         'lines, the player draws the bars), 240x160 full screen, 240x136 16:9, 240x100 2.4:1')
     ap.add_argument('--fit', choices=['bars', 'crop', 'stretch', 'pad'], default='bars',
                     help='how the source fills the size: bars (keep the whole picture, black bars; default), '
                          'crop (fill, cut the edges), stretch')
@@ -1492,6 +1511,10 @@ def build_parser():
     ap.add_argument('--min-keyint', type=int, default=0,
                     help='shortest GOP in frames at a scene cut (default: one second of frames)')
     ap.add_argument('--scene', type=float, default=28.0, help='scene-cut threshold (mean |dY|); 0 = off')
+    ap.add_argument('--even-gops', action=argparse.BooleanOptionalAction, default=False,
+                    help='24 fps: keyframes only on even pictures, the 3-refresh ones (a cut on an odd one waits a '
+                         'picture, which then draws the new scene as a smeared P-frame). Off by default since 2.0: '
+                         'mode 4 decodes a keyframe in a 2-refresh slot in time')
     ap.add_argument('--quality', choices=list(PRESETS), default='medium')
     ap.add_argument('--threshold', type=float, help='update threshold (overrides the preset)')
     ap.add_argument('--codebook', type=int, help='codebook entries, <= 255 (overrides the preset)')
@@ -1506,8 +1529,8 @@ def build_parser():
                     help='peak rate cap in KiB/s: the most the player reads in any one second (whole stream: '
                          'picture, sound and padding); default 104 (about 88 KiB/s of picture with ADPCM 32768 Hz); 0 = no cap')
     ap.add_argument('--audio', choices=['none', 'pcm', 'adpcm', 'gac'], default='gac',
-                    help='sound format (mono): gac (default; gbamp3\'s GAC codec, about 9.3 KiB/s at 32768 Hz), adpcm (4-bit '
-                         'IMA ADPCM, 16 KiB/s), pcm (8-bit), none')
+                    help='sound format (mono): gac (default; gbamp3\'s GAC codec, about 9.3 KiB/s at 32768 Hz) or none '
+                         '(3.0: adpcm and pcm are kept for tests only)')
     ap.add_argument('--rate', type=int, default=32768,
                     help='audio rate in Hz (default 32768, the GBA sound output\'s own rate; e.g. 10512, 13379, '
                          '18157, 21024, 26758)')
@@ -1530,10 +1553,10 @@ def build_parser():
 def parse_options(argv):
     """Parsed and checked options (ConvertError for bad values)."""
     a = build_parser().parse_args(argv)
-    height, picture = SIZES[a.size]
+    height, picture = SIZES[a.size] if a.size != 'auto' else (None, None)   # (auto: from the source, in convert)
     if a.height is not None:
         height = picture = a.height
-    if height % 8 or not 8 <= height <= 160:
+    if height is not None and (height % 8 or not 8 <= height <= 160):
         raise ConvertError('height must be a multiple of 8 between 8 and 160')
     if a.audio != 'none' and not 4000 <= a.rate <= 65536:
         raise ConvertError('audio rate must be between 4000 and 65536 Hz')
@@ -1622,6 +1645,9 @@ def convert(a, progress=None, cancel=None):
     if os.path.abspath(a.input) == os.path.abspath(a.output):
         raise ConvertError('the output must not be the input')
     height, picture = a.coded_height, a.picture_height
+    if height is None:                       # --size auto: the source's shape
+        info = probe(a.input)
+        height, picture = auto_size(info['width'], info['height'], a.fit)
     prm = dict(PRESETS[a.quality])
     for k in ('threshold', 'codebook', 'seg_slack', 'color_slack', 'var_thr'):
         if getattr(a, k) is not None:
@@ -1733,7 +1759,7 @@ def convert(a, progress=None, cancel=None):
 
         reader = FrameReader(a.input, fps, height, a.fit, a.start, a.duration, a.filter, picture, ffmpeg)
         half = Fraction(REFRESH / fps).denominator == 2      # 24 fps: pictures of 2 and 3 refreshes in turn
-        gops = gop_splitter(reader, max_gop, min_gop, a.scene if a.scene > 0 else 1e9, even=half)
+        gops = gop_splitter(reader, max_gop, min_gop, a.scene if a.scene > 0 else 1e9, even=half and a.even_gops)
         want_model = model_f is not None
         submitted = 0
 

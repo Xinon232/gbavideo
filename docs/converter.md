@@ -83,13 +83,13 @@ videos added later) back to the defaults in bold below.
 
 | Setting | Values (default first) | What it does |
 |---|---|---|
-| Size | **240x160**, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the whole width. The wide sizes leave black bars on the GBA (or fill the screen with the player's *Widescreen: Zoom*) and need less data. Never reduced by the player. |
+| Size | **Auto (fits the video)**, 240x160, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the whole width. *Auto* (3.0): with Fit *Black bars*, a video wider than 3:2 keeps only its picture lines (a 16:9 film: 240x136, 2.39:1: 240x100), the player draws the bars, and its *Screen* setting (Zoom, Stretch, Fill) can fill the screen with it; other videos and fits: 240x160. A fixed size of 240x160 puts the bars into the picture (the player's Screen setting then changes nothing). The wide sizes need less data. Never reduced by the player. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
 | Frame rate | 15, 20, **24** fps | The GBA's 59.73 Hz refresh / 4, / 3, / 2.5. 24 fps (the default since 2.0) keeps every picture of a film made at 23.976 or 24 fps at its own rate and speed, each shown for 2 or 3 refreshes (about once in 5 s a picture is a refresh shorter); other sources get 23.89 (2.5 refreshes; `--gba-24`: 23.89 also for films, a picture left out every 12 / 9 s). 20 fps needs about 9 % less data and suits videos made at 25 or 30 fps. (30 fps was dropped in 1.3: it played smoothly only for easy videos.) |
 | Quality | Low, **Medium**, High | Compression: higher keeps more detail and makes bigger files. |
-| Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding together). Lower it if playback stutters on a slow card; a busy scene then loses detail for a moment. |
+| Peak rate | **160 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding together). 160 (3.0; before 104) keeps busy film scenes from looking washed out; a card the speed test ROM measures at 320 KiB/s or more plays it. Lower it (104) if playback stutters on a slow card; a busy scene then loses detail for a moment. |
 | Skippable frames | **on** | Every second frame may be skipped by the player when it falls behind (player setting *Frame rate: Auto / Half*). About 20 % bigger files. |
-| Sound format | **GAC**, IMA ADPCM, PCM, none | Always mono. GAC (gbamp3's codec: prediction and Huffman codes) sounds as clean as ADPCM with about 40 % less data (about 9.3 KiB/s at 32768 Hz); ADPCM (4 bits per sample) needs half the data of 8-bit PCM. |
+| Sound format | **GAC**, No sound | Always mono. GAC (gbamp3's codec: prediction and Huffman codes) sounds as clean as IMA ADPCM with about 40 % less data (about 9.3 KiB/s at 32768 Hz). The command line also makes IMA ADPCM and 8-bit PCM (`--audio adpcm / pcm`, for tests); the player plays all of them. |
 | Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (its loudest 1/10000 at 90 %, at most 20 dB louder; the rare higher peaks rounded off by a soft limiter); *even out* first evens out quiet and loud passages (ffmpeg dynaudnorm). Films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker. |
 | Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | Rates the GBA's timer makes exactly. 32768 Hz is the GBA sound output's own rate and the clearest; lower rates need less data. The sound and the pictures are placed by the source's timestamps (a hole in the sound is filled with silence, a picture that starts late is held from the start), so long films stay in step. |
 | Volume | **0 dB** (−20 … +20) | Louder or quieter sound (after the level). |
@@ -114,20 +114,21 @@ gbvconv --info film.gbvideo                         # what a file holds
 
 | Option | Window setting |
 |---|---|
-| `--size 240x160 / 240x136 / 240x100` | Size |
+| `--size auto / 240x160 / 240x136 / 240x100` | Size (default `auto`) |
 | `--fit bars / crop / stretch` | Fit |
 | `--fps 15 / 20 / 24` | Frame rate (at most 24) |
 | `--gba-24` | At 24 fps: 23.89 also for a 23.976 / 24 fps film (a picture left out every 12 / 9 s) |
 | `--quality low / medium / high` | Quality |
-| `--peak-rate KIB` (0 = no cap) | Peak rate |
+| `--peak-rate KIB` (default 160, 0 = no cap) | Peak rate |
 | `--skippable` / `--no-skippable` | Skippable frames |
-| `--audio gac / adpcm / pcm / none`, `--rate HZ`, `--level auto / dynamic / off`, `--gain DB` | Sound |
+| `--audio gac / none` (also `adpcm`, `pcm` for tests), `--rate HZ`, `--level auto / dynamic / off`, `--gain DB` | Sound |
 | `--title TEXT` | Title |
 | `--start S`, `--duration S` | Trim |
 | `--workers N` | CPU cores |
 | `--keyint S` | Longest GOP in seconds (default 4): a GOP that reaches it ends where the picture changes most in its second half (an I-frame in the middle of a quiet shot flickers) |
 | `--keep-codebook F` | A GOP in the middle of a shot keeps the codebook of the one before when it fits within F more error (default 0.5): the shot is drawn the same way across the I-frame |
 | `--warm-codebook F`, `--converge S` | Else a new codebook grown from the old one (within F, default 0.05); the last S seconds (default 0.7) before such an I-frame move the picture to what it draws, as far as the peak rate allows |
+| `--even-gops` | 24 fps: keyframes only on the pictures shown for 3 refreshes (1.3's way; a cut on another picture waits one, which is then drawn smeared). Off by default since 2.0 |
 | `--scene`, `--threshold`, `--codebook`, `--filter` … | (command line only: scene cuts, encoder details) |
 
 It shows the progress on a terminal and ends with a summary line (size,

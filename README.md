@@ -14,8 +14,9 @@ Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
 - `.srt` subtitles read from the card as they are (UTF-8, UTF-16, Windows
   code pages; Latin, Greek, Cyrillic), in three sizes and styles, at the top
   or bottom, with a timing offset; any `.srt` on the card can be linked.
-- Four screen angles (normal, sideways both ways, upside down), widescreen
-  videos with bars or zoomed, a frame rate setting for slow scenes.
+- Four screen angles (normal, sideways both ways, upside down); widescreen
+  videos with their bars, zoomed, stretched or filled (per video); default
+  settings for new videos; a frame rate setting for slow scenes.
 - The converter: a window with a queue of videos, a preview of the GBA
   screen, trimming, a size estimate and batch conversion, and the same
   conversion on the command line.
@@ -63,7 +64,7 @@ The instruction manual with every screen and key is
 The converter's command line does the same as the window:
 
 ```sh
-gbvconv film.mkv film.gbvideo                    # the defaults: 240x160, 24 fps, medium quality
+gbvconv film.mkv film.gbvideo                    # the defaults: auto size, 24 fps, medium quality, peak 160 KiB/s
 gbvconv film.mkv film.gbvideo --size 240x136 --quality high
 gbvconv --info film.gbvideo
 ```

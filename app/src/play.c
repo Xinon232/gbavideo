@@ -60,7 +60,7 @@
 unsigned frame_mode = FRAME_AUTO;
 unsigned boost_level;
 unsigned seek_step_s = 10;
-unsigned widescreen_zoom;
+unsigned screen_mode;              /* the video's SCREEN_* (subs.c: subtitles over the picture unless Original) */
 static struct video_rec *vrec;    /* the video's record (bookmark, angle) */
 static const char *vtitle;
 static unsigned angle;
@@ -83,11 +83,12 @@ static uint32_t isec_no;
  * picture), no tearing. */
 #define VRAM8 ((uint8_t *)0x06000000u)
 #define BG_PAL ((volatile uint16_t *)0x05000000u)
+#define PAL_LAST_LINE 224u          /* a new palette starts no later than this VBlank line (the copy: under one line) */
 #define DISP_MODE4 (0x0004u | 0x0400u | 0x1000u | 0x0040u)   /* mode 4, BG2, sprites (1D: the overlay and the subtitles) */
 static uint8_t *page[2];           /* the picture (from its top line) in each buffer */
 static unsigned front;             /* the buffer on screen */
 static uint32_t back_stale;
-static uint16_t pal_shown[256];    /* the palette on screen (loaded again after a menu) */
+static uint16_t pal_shown[256] __attribute__((aligned(4)));   /* the palette on screen (loaded again after a menu); aligned: DMA in words */
 static uint32_t est16, est4, est_snd;   /* worst recent cost (cycles): a 16- / 4-sector read, one packet's sound */
 static uint32_t q16;              /* VBlanks per frame, Q16 */
 static uint32_t boost_keep;       /* sound kept ahead when Volume Boost writes the ring again */
@@ -235,21 +236,26 @@ void play_settings(void) {
   frame_mode = save.set.frame_mode;
   boost_level = save.set.boost_on ? save.set.boost_level : 0;
   seek_step_s = seek_steps[save.set.seek_step];
-  widescreen_zoom = save.set.widescreen;
+  screen_mode = vrec ? rec_screen(vrec) : SCREEN_ORIGINAL;
   STATS->seek_step = seek_step_s;
   STATS->boost_on = save.set.boost_on;
   STATS->lock_screen = save.set.lock_screen;
 }
 
 /* BG2's affine matrix (no CPU cost): texture = M (screen - centre) + centre.
- * Widescreen Zoom fills the screen's height with the picture lines, the
- * sides cut off; sideways (90 degrees) the picture's 240 columns fit the
- * screen's 160 lines (scale 1.5). */
-void play_view(unsigned lines, int zoom, unsigned a) {
+ * Screen modes (3.0, a picture of fewer than 160 lines): Zoom fills the
+ * screen's height with the picture lines, true to shape, the sides cut off;
+ * Stretch fills the height, the width unchanged (taller); Fill fills the
+ * height stretching at most 1.25 times and cuts the rest at the sides.
+ * Sideways (90 degrees) the picture's 240 columns fit the screen's 160 lines
+ * (scale 1.5), whatever the mode. */
+void play_view(unsigned lines, unsigned mode, unsigned a) {
   int k = 256;
-  if (zoom && lines && lines < 160) k = (int)((lines * 256u + 80u) / 160u);
-  int pa = k, pb = 0, pc = 0, pd = k;
-  if (a == ANGLE_UPSIDE_DOWN) pa = pd = -k;
+  if (mode != SCREEN_ORIGINAL && lines && lines < 160) k = (int)((lines * 256u + 80u) / 160u);
+  int kx = mode == SCREEN_ZOOM ? k : mode == SCREEN_STRETCH ? 256 : mode == SCREEN_FILL ? (k * 5 + 2) / 4 : k;
+  if (kx > 256) kx = 256;   /* (Fill of a picture taller than 128 lines: stretched only) */
+  int pa = kx, pb = 0, pc = 0, pd = k;
+  if (a == ANGLE_UPSIDE_DOWN) { pa = -kx; pd = -k; }
   else if (a == ANGLE_RIGHT) { pa = pd = 0; pb = 384; pc = -384; }
   else if (a == ANGLE_LEFT) { pa = pd = 0; pb = -384; pc = 384; }
   /* (written only when they change: a write during the refresh restarts
@@ -291,19 +297,36 @@ static void sync_back(void) {
   }
 }
 
+/* The palette into the BG palette by DMA3 (128 words: under one scanline;
+ * the loop took about 2), the new one remembered for after a menu. */
+static void dma_palette(const uint16_t *from) {
+  *(volatile uint32_t *)0x040000D4 = (uint32_t)from;
+  *(volatile uint32_t *)0x040000D8 = 0x05000000u;
+  *(volatile uint32_t *)0x040000DC = 128u | 0x84000000u;   /* 32-bit units, enable */
+}
 static void load_palette(void) {
   if (gbv_palette_new) {
+    dma_palette(gbv_palette);
     for (unsigned i = 0; i < 256; i++) pal_shown[i] = gbv_palette[i];
     gbv_palette_new = 0;
+    return;
   }
-  for (unsigned i = 0; i < 256; i++) BG_PAL[i] = pal_shown[i];
+  dma_palette(pal_shown);
 }
 
 /* The hidden buffer on screen (call it in the VBlank). */
 static void flip(void) {
+  unsigned line = R16(REG_VCOUNT);
   front ^= 1;
   R16(REG_DISPCNT) = (uint16_t)((R16(REG_DISPCNT) & ~0x0010u) | (front << 4));
-  if (gbv_palette_new) load_palette();
+  STATS->flips++;
+  if (line > STATS->flip_line_max) STATS->flip_line_max = line;
+  if (gbv_palette_new) {
+    load_palette();
+    STATS->pal_loads++;
+    unsigned end = R16(REG_VCOUNT);
+    if (end < 160 || line < 160) STATS->pal_spills++;
+  }
 }
 
 static void clear_pages(void) {
@@ -411,8 +434,11 @@ static void show_pending(int on_time) {
   }
   audio_pending = 0;
   shown_frame = pend_frame;
-  /* a late picture waits for the next VBlank (the buffers swap only there: no tearing) */
-  if (R16(REG_VCOUNT) < 160) { uint32_t v = vblank_count; while (vblank_count == v) halt(); }
+  /* a late picture waits for the next VBlank (the buffers swap only there: no tearing);
+   * with a new palette also when the VBlank is nearly over, so that the palette is
+   * never still being written while the first lines are drawn */
+  unsigned line = R16(REG_VCOUNT);
+  if (line < 160 || (gbv_palette_new && line >= PAL_LAST_LINE)) { uint32_t v = vblank_count; while (vblank_count == v) halt(); }
   flip();
   subs_now();
   have_pending = 0;
@@ -484,8 +510,12 @@ static void seek(int dir) {
 static void display_on(void) {
   R16(REG_DISPCNT) = (uint16_t)(DISP_MODE4 | front << 4);
   subs_display();
-  play_view(hdr.picture_height, (int)widescreen_zoom, angle);
+  play_view(hdr.picture_height, screen_mode, angle);
 }
+
+static void resync_stream(void);
+static void last_picture_back(void);
+static int resync_dark;           /* resync_stream with BG2 off (black) instead of a forced blank (white) */
 
 /* The picture again after a menu (resync_stream decoded it), with its palette. */
 static void picture_back(void) {
@@ -564,8 +594,9 @@ static void unlock(void) {
   if (screen_off) {
     if (ended || paused) {
       screen_off = 0;
+      if (ended) last_picture_back();            /* (the pictures since the lock were only passed) */
+      else display_on();
       s->screen_off = 0;
-      display_on();
       subs_visible(1);
       subs_jump(frame_ms(shown_frame), 1);
     }
@@ -586,7 +617,8 @@ static void resync_stream(void) {
   play_ring_lost = 0;
   s->resyncs++;
   if (!restart(key_find(target), &k)) { st.error = 97; return; }
-  R16(REG_DISPCNT) = 0x0080;                     /* (forced blank) */
+  /* (forced blank; from a black screen: BG2 off, the black backdrop, no white flash) */
+  R16(REG_DISPCNT) = resync_dark ? (uint16_t)((DISP_MODE4 & ~0x0400u) | front << 4) : 0x0080;
   clear_pages();
   back_stale = 0;
   while (next <= target) {
@@ -602,6 +634,16 @@ static void resync_stream(void) {
   s->shown_frame = pend_frame;
   s->shown_abs = pend_abs;
   if (!paused && !ended) prefill();
+}
+
+/* At the end with the screen off: the last picture decoded (from its
+ * keyframe, unseen) and shown. */
+static void last_picture_back(void) {
+  shown_frame = next ? next - 1 : 0;
+  resync_dark = 1;
+  resync_stream();
+  resync_dark = 0;
+  picture_back();
 }
 
 /* The SELECT menu: playback pauses; Continue goes on as before. */
@@ -732,6 +774,13 @@ static void end_of_video(void) {
   s->underruns = under;                          /* the last short block is not an underrun */
   s->underrun_samples = under_s;
   ended = 1;
+  if (screen_off && !locked) {                   /* unlocked, but no I-frame came before the end */
+    screen_off = resync = 0;
+    last_picture_back();
+    s->screen_off = 0;
+    subs_visible(1);
+    subs_jump(frame_ms(shown_frame), 1);
+  }
   show_text("End", 0);
   input_frame();                                 /* (the play-out was a busy stretch: keys from now on) */
   s->state = ST_ENDED;
@@ -851,9 +900,9 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
   gbv_palette_new = 0;
   load_palette();
   overlay_init();
-  play_angle(rec ? rec->angle : 0);
+  play_angle(rec ? rec_angle(rec) : 0);
   display_on();
-  s->widescreen = widescreen_zoom;
+  s->widescreen = screen_mode;
   paused = ended = seek_dir = 0;
   locked = screen_off = resync = settings_dirty = 0;
   s->locked = s->screen_off = 0;

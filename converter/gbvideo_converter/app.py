@@ -204,7 +204,9 @@ class MainWindow(QMainWindow):
         g = QGroupBox('Picture')
         f = QFormLayout(g)
         self.cmb_size = self._combo(core.SIZES)
-        self.cmb_size.setToolTip('The picture size on the GBA (always the whole width). 240x160 fills the screen; '
+        self.cmb_size.setToolTip('The picture size on the GBA (always the whole width). Auto: a widescreen video with '
+                                 'black bars keeps only its picture lines; the GBA draws the bars, and its Screen setting '
+                                 '(Zoom, Stretch, Fill) can fill the screen with the picture. 240x160 fills the screen; '
                                  'the wide sizes leave black bars on the GBA and need less data.')
         f.addRow('Size:', self.cmb_size)
         self.cmb_fit = self._combo(core.FITS)
@@ -235,8 +237,7 @@ class MainWindow(QMainWindow):
         g = QGroupBox('Sound (mono)')
         f = QFormLayout(g)
         self.cmb_audio = self._combo(core.AUDIO)
-        self.cmb_audio.setToolTip('GAC (gbamp3\'s codec) sounds as clean as IMA ADPCM with about 40 % less data. '
-                                  'IMA ADPCM needs half the data of PCM at the same rate.')
+        self.cmb_audio.setToolTip('GAC: gbamp3\'s sound codec, clear sound with little data (about 9 KiB/s).')
         f.addRow('Format:', self.cmb_audio)
         self.cmb_level = self._combo(core.LEVELS)
         self.cmb_level.setToolTip('Louder: the sound as loud as it goes without clipping (films are often mixed far '
@@ -390,6 +391,9 @@ class MainWindow(QMainWindow):
             saved.pop('audio', None)          # 2.0: GAC the new default sound format
         if ver < 3:
             saved.pop('fps', None)            # 2.0: 24 fps the new default
+        if ver < 4:
+            saved.pop('size', None)           # 3.0: Auto size and peak rate 160 the new defaults
+            saved.pop('peak_rate', None)
 
         self.defaults = core.clean_settings(saved)
         self.same_folder = str(st.value('output/same_folder', 'true')).lower() == 'true'

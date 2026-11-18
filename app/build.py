@@ -136,7 +136,11 @@ if __name__ == '__main__':
     ap.add_argument('--define', action='append', default=[])
     ap.add_argument('--out', default='gbavideo')
     ap.add_argument('--release', action='store_true', help='copy the ROM to roms/ and update roms/SHA256SUMS')
+    ap.add_argument('--speedtest', action='store_true', help='the card speed test ROM (app/src/speedtest.c): build/gbavideo-speedtest.gba')
     a = ap.parse_args()
+    if a.speedtest:
+        a.define.append('GBV_SPEEDTEST')
+        a.out = 'gbavideo-speedtest'
     rom, _ = build(a.define, a.out)
     if a.release:
         import hashlib
