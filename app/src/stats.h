@@ -70,9 +70,11 @@ struct gbv_stats {
   uint32_t snd_packets, snd_cycles, snd_max, input_gap_max;         /* 1056: packets' sound decoded; their cycles; the most for one; most refreshes between two key reads */
   uint32_t flips, flip_line_max, pal_loads, pal_spills;              /* 1072: buffer swaps; latest scanline at a swap; palette loads; ones that ended outside the VBlank (a visible line drawn with part of the old palette) */
   uint32_t speed16, speed4, speed64, speed1, speedj, speed_pad[3];  /* 1088: speed test ROM (KiB/s): 16 / 4 / 64 / 1 sectors at a time, 16 at random places */
+  uint32_t menu_key_vbl, menu_drawn_vbl, resync_vbls, resync_pics;   /* 1120: SELECT taken; the menu drawn; the last restart after the menu (refreshes); pictures it decoded */
+  uint32_t resync_bytes, resync_max_vbls, menu_pad[2];               /* 1136: bytes it read; the longest restart; [0]: menu closed -> next picture shown (refreshes); [1]: menus left with the kept picture (4.0) */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
-_Static_assert(sizeof(struct gbv_stats) == 1120, "stats layout");
+_Static_assert(sizeof(struct gbv_stats) == 1152, "stats layout");
 
 #define STATS ((volatile struct gbv_stats *)GBV_STATS_ADDR)
 #endif

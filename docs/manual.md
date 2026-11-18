@@ -1,4 +1,4 @@
-# gbavideo 3.0
+# gbavideo 4.0
 
 ## Instruction manual
 
@@ -8,6 +8,28 @@ a PC (Windows or Linux) into `.gbvideo` files with the GBA Video Converter,
 copy them to the card, and play them with pictures at up to 24 frames per
 second and mono sound. Bookmarks, `.srt` subtitles, four screen angles, a
 lock and sleep are built in.
+
+## Quickstart
+
+For everyone who wants to start watching right away, here are the basics:
+
+1. **Convert** your videos on a PC with the GBA Video Converter
+   (`gbvideo-converter`): *Add videos…*, then *Convert all*. For the best
+   result, keep the default settings.
+2. **Copy** the `.gbvideo` files into a folder `gbavideo` at the root of the
+   SD card (a `.srt` file with the same name next to a video gives it
+   subtitles), and `gbavideo.gba` anywhere on the card.
+3. **Start** `gbavideo.gba` from your flashcart. Up / Down choose a video,
+   A plays it.
+4. **While it plays**: A pause / play, Left / Right seek, START saves a
+   bookmark (the list then offers *Play from save*), SELECT opens the menu:
+   angle, Screen (Original, Zoom, Stretch or Fill for widescreen videos),
+   subtitles, back to the list.
+5. **L+R** locks the buttons (the screen goes off, the sound plays on);
+   hold START for 1 second to unlock.
+
+It is highly recommended to read the rest of this manual: it explains every
+screen, the settings, subtitles and the converter.
 
 ## The SD card
 
@@ -147,7 +169,9 @@ SELECT during playback pauses the video and opens the menu (its title is the
 video's name). Up / Down choose, A opens a row, B or SELECT closes the menu
 (*Continue*). Playback goes on only if it was playing before.
 
-- **Continue**: back to the video.
+- **Continue**: back to the video; it goes on at once (after switching
+  subtitles on or Import Subtitles it may take up to a second: the video is
+  read again from its last keyframe).
 - **Back to list (save)**: saves a bookmark at the picture on screen and
   goes back to the list.
 - **Back to list (without saving)**: back to the list; an older bookmark is
@@ -317,8 +341,8 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-3.0-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-3.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-4.0-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-4.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -367,9 +391,9 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 |---|---|---|
 | Size | **Auto (fits the video)**, 240x160, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. *Auto*: a widescreen video (with Fit: Black bars) keeps only its picture lines and the player draws the bars, so its Screen setting (Zoom, Stretch, Fill) can fill the screen; other videos get 240x160. Wide sizes need less data. The player never makes it smaller. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
-| Frame rate | 15, 20, **24** fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV); such a film keeps its own rate (23.976 or 24) and speed. 20 fps needs about 9 % less data and suits videos made at 25 or 30 fps. |
+| Frame rate | 15, 20, **24**, 30 fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5, / 2. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV); such a film keeps its own rate (23.976 or 24) and speed. 20 fps needs about 9 % less data and suits videos made at 25 fps. 30 fps suits videos made at 30 fps (games, phone videos, animation); choosing it sets the peak rate to 104 KiB/s (below). |
 | Quality | Low, **Medium**, High | Higher keeps more detail and makes bigger files. |
-| Peak rate | **160 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it (104) if playback stutters on a slow card. |
+| Peak rate | **160 KiB/s**, at 30 fps 104 (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card (below). |
 | Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
 | Sound format | **GAC**, No sound | Always mono. GAC (gbamp3's codec) sounds clean with little data (about 9.3 KiB/s at 32768 Hz). |
 | Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker); *even out* also makes quiet speech louder next to loud scenes. |
@@ -379,6 +403,28 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 | Output | `<name>.gbvideo` next to the video | Or a folder for new files (*Folder…*), or any name (*…*). Existing files are replaced only after a Yes. |
 | Subtitles | **Copy** | A `.srt` with the video's name is copied next to the output with the output's name, so the GBA finds it. |
 | CPU cores | all | How many encoder processes run; the file is the same with any number. |
+
+**Frame rate and peak rate.** Every second the GBA reads the video from the
+card and decodes its pictures, and both have to fit into that second. At
+30 fps it decodes 30 pictures instead of 24, so less time is left for
+reading: the same card manages a lower peak rate. Choosing 30 fps therefore
+sets the peak rate to 104 KiB/s (choosing 24 again sets 160, unless you
+changed the rate yourself). Measured on the cart models with a fast pan, the
+hardest kind of video:
+
+| Frame rate | Peak rate | Fast card | Slower card |
+|---|---|---|---|
+| 24 fps | **160** (default) | plays smoothly | some late pictures |
+| 30 fps | **104** (default at 30) | plays smoothly | plays smoothly |
+| 30 fps | 160 | plays smoothly | many late pictures |
+| 30 fps | 250 or no cap | a picture skipped now and then | many late pictures; with no cap the sound breaks up |
+
+So: at 30 fps keep 104 KiB/s. Go higher only when your card is fast (the
+card speed test ROM measures it; 160 needs about 320 KiB/s) and lower it
+(80) if a video still stutters. A higher peak rate gives sharper busy scenes,
+never smoother playback. At the same peak rate 30 fps spreads the data over
+more pictures, so busy scenes show a little less detail than at 24 fps:
+choose 30 fps for smooth motion in videos made at 30 fps, 24 fps for films.
 
 **The size estimate** (bottom right) shows the expected file size and data
 rate for the settings and the trimmed length, for a typical film (worked out
@@ -400,9 +446,9 @@ gbvconv --info FILE.gbvideo                       what a file holds
 |---|---|
 | `--size` | `auto` (default), `240x160`, `240x136`, `240x100` |
 | `--fit` | `bars`, `crop`, `stretch` |
-| `--fps` | `24`, `20`, `15` |
+| `--fps` | `24`, `20`, `15`, `30` |
 | `--quality` | `medium`, `low`, `high` |
-| `--peak-rate KIB` | `160`; `0` = no cap |
+| `--peak-rate KIB` | `160` (with `--fps 30`: `104`); `0` = no cap |
 | `--skippable` / `--no-skippable` | on |
 | `--audio` | `gac`, `none` (`adpcm`, `pcm`: for tests) |
 | `--level` | `auto`, `dynamic`, `off` |
@@ -438,7 +484,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 3.0
+gbavideo 4.0
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 
