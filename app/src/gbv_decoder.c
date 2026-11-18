@@ -31,7 +31,7 @@ static FASTDATA uint16_t zone_off[240];   /* 4x4 block in a 16-line zone -> pixe
 static FASTDATA uint16_t mzone_off[240];  /* 8x8 block in a 64-line zone -> pixel offset */
 static unsigned rows4;                    /* 4x4 block rows */
 uint32_t gbv_dirty;
-uint16_t gbv_palette[256];
+uint16_t gbv_palette[256] __attribute__((aligned(4)));   /* (aligned: copied to the palette by DMA in words) */
 int gbv_palette_new;
 
 void gbv_dec_init(unsigned height) {

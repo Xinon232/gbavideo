@@ -9,13 +9,13 @@ enum { MENU_CONTINUE, MENU_LIST_SAVE, MENU_LIST_NOSAVE };
 extern unsigned frame_mode;      /* Frame rate: Full / Half / Auto (default Auto) */
 extern unsigned boost_level;     /* Volume Boost level 0..3 (0 while Volume Boost is off) */
 extern unsigned seek_step_s;     /* seek step in seconds (default 10) */
-extern unsigned widescreen_zoom; /* Widescreen videos: 0 Original (bars), 1 Zoom to fill */
+extern unsigned screen_mode;    /* 3.0: the video's screen mode (SCREEN_*, save.h) */
 /* The settings (save.h) into the player's variables. */
 void play_settings(void);
 /* BG2: the picture lines fill the screen's height (zoom) or 1:1, turned by
  * angle (ANGLE_*; sideways the picture's width fits the screen's height). */
-void play_view(unsigned picture_lines, int zoom, unsigned angle);
-static inline void play_scaling(unsigned picture_lines, int zoom) { play_view(picture_lines, zoom, 0); }
+void play_view(unsigned picture_lines, unsigned mode, unsigned angle);
+static inline void play_scaling(unsigned picture_lines, unsigned mode) { play_view(picture_lines, mode, 0); }
 /* Plays path (title: its name for the menu) from the keyframe at or before
  * start_frame until the user goes back to the list. rec: the video's record
  * (bookmark, angle). */

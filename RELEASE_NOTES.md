@@ -1,3 +1,49 @@
+# gbavideo 3.0
+
+Videos made by the 2.0 converter play as before; settings and bookmarks
+are kept.
+
+## Screen: Original, Zoom, Stretch, Fill (per video)
+
+- The SELECT menu during playback has a new row **Screen** for a
+  widescreen video (black bars at the top and bottom): *Original*
+  (default, with the bars), *Zoom* (the screen's height, sides cut),
+  *Stretch* (the whole screen, nothing cut, the picture taller) and *Fill*
+  (stretched at most 1.25 times, the rest cut at the sides). The GBA scales
+  the picture in hardware: no extra work for the player. Saved per video.
+  Applies to the normal and upside-down angles; sideways the picture
+  already uses the full height. With Zoom, Stretch or Fill the subtitles
+  lie over the picture.
+- The old Settings row *Widescreen videos* (Original / Zoom for all videos)
+  is gone: videos already played keep the choice they had.
+
+## Subtitle look per video, default settings for new videos
+
+- Subtitle size, position and style are now saved per video (the video's
+  Subtitles page), like the angle and the timing.
+- **Settings > Change default settings**: Angle, Screen, Subtitles On/Off,
+  Subtitle size, position and style for videos played for the first time,
+  and *Reset to default*. Videos already played keep their own settings.
+- Settings is shorter: Lock, Frame rate, Volume Boost, Change default
+  settings, About. The seek step stays in the SELECT menu (*Seeking*).
+- Saved settings of 2.0: every video already played keeps the subtitle look
+  and widescreen choice it had.
+
+## Converter
+
+- **Size: Auto (fits the video)** is the new default. With Fit *Black bars*
+  (still the default) a video wider than 3:2 is stored with only its
+  picture lines (16:9: 240x136, 2.39:1: 240x100) and the player draws the
+  bars, so the Screen setting can fill the screen; other videos 240x160.
+  Less data than bars inside a 240x160 picture.
+- **Peak rate 160 KiB/s** (before 104): busy film scenes no longer look
+  washed out (measured). The card speed test ROM says whether a card
+  manages it (about 320 KiB/s needed; 104 for slower cards).
+- **Sound format: GAC or No sound** in the window (IMA ADPCM and PCM stay
+  on the command line for tests; the player plays them all).
+- The window's settings change to the new defaults once (size and peak
+  rate); later changes are remembered as before.
+
 # gbavideo 2.0
 
 **Convert your videos again:** 2.0 plays only videos made by the 2.0
@@ -25,6 +71,21 @@ converter (1.x videos show "old video: convert it again").
   only (the GBA's video memory takes 16-bit writes).
 - After the menu the picture is decoded again from its keyframe (the menu
   draws over both screen buffers): a short black moment.
+
+## Scene cuts without a smeared picture
+
+- At 24 fps the first picture of a new scene was often drawn blurred and
+  blocky ("washed out") for one picture: half of all scene cuts. 1.3 put
+  keyframes only on every second picture (the ones shown for 3 refreshes,
+  for the decoding time mode 3 needed); a cut on the other pictures waited
+  one picture, and that picture had to draw the whole new scene as a small
+  change of the old one. Measured on an animated film clip: those pictures
+  had 20 dB against 28 dB for the others.
+- Now the keyframe comes on the cut itself. Mode 4 decodes it in time also
+  on the 2-refresh pictures: an animated film, a fast pan and a busy zoom
+  (60 s each, 24 fps) play without a late picture on every cart model, and
+  on slow cards as before. The worst picture of the film clip: 24.7 dB.
+  `--even-gops` brings the old way back.
 
 ## Clearer, louder sound
 
@@ -109,7 +170,8 @@ of what the GBA plays against the source: 1.x 15.8 dB, 2.0 29.8 dB.
   refreshes (50 and 33 ms). The converter now gives every I-frame and every
   picture the next one depends on the 3-refresh slots (even GOP lengths;
   a scene cut's I-frame may come one picture later), the skippable ones get
-  the 2-refresh slots; the player keeps that order after a pause.
+  the 2-refresh slots; the player keeps that order after a pause. (2.0:
+  off by default, see "Scene cuts" above; `--even-gops` turns it on.)
 - **30 fps is gone from the converter**: it played smoothly only for easy
   videos. Older 30 fps files still play.
 

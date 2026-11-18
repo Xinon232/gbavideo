@@ -1,4 +1,4 @@
-# gbavideo 2.0
+# gbavideo 3.0
 
 ## Instruction manual
 
@@ -39,7 +39,8 @@ If the card cannot be read, gbavideo says so with the cart it found. A file
 that is not a `.gbvideo` of this version is refused with the reason (for
 example "old video: convert it again" for a video made for gbavideo 1.x); A
 goes back to the list. Videos of gbavideo 1.x must be converted again with the
-2.0 converter: 2.0 shows them in the GBA's 256-colour mode with two screen
+2.0 or 3.0 converter (videos of the 2.0 converter play in 3.0 as they are):
+since 2.0 the player shows them in the GBA's 256-colour mode with two screen
 buffers (no tearing, more time for the picture).
 
 ## The file list
@@ -94,7 +95,10 @@ screens-playing.png 1 START: bookmark saved
 screens-playing.png 2 Right: +10 s, now at 0:14
 screens-playing.png 3 A: pause
 screens-playing.png 16 The end
-screens-playing.png 15 Widescreen video, Zoom
+screens-playing.png 17 Widescreen video, Original
+screens-playing.png 15 Zoom
+screens-playing.png 18 Stretch
+screens-playing.png 19 Fill
 ```
 
 - **Seeking** goes by the seek step (10 s unless changed in the menu or in
@@ -153,17 +157,31 @@ video's name). Up / Down choose, A opens a row, B or SELECT closes the menu
   the screen's full height, 160 by 107 pixels); messages and subtitles turn
   with it, and so does the D-pad (its directions are the picture's).
   Saved for the video.
+- **Screen** (this video): how a widescreen video (one with black bars at
+  the top and bottom) fills the screen. *Original* (default): as converted,
+  with the bars. *Zoom*: fills the screen's height and cuts the sides (the
+  picture keeps its shape). *Stretch*: fills the whole screen, nothing cut
+  (the picture gets taller). *Fill*: in between, stretched at most 1.25
+  times and the rest cut at the sides. The GBA scales the picture, at no
+  cost. Applies to the normal and the upside-down angles (sideways the
+  picture already uses the full height); a video without bars (4:3, or
+  converted at 240x160 with the bars in the picture) looks the same in
+  every mode. Saved for the video. With Zoom, Stretch or Fill the subtitles
+  lie over the picture.
 - **Subtitles** (this video): On / Off, opens the Subtitles page (below).
 - **Seeking** (all videos): the seek step, *1 s*, *10 s*, *1 min*, *5 min*,
   *10 min* or *30 min*.
 
 Rows marked "(all videos)" change a setting that every video uses; the
-others belong to this video. A choice list marks the current value with a
+others belong to this video and are saved for it. A video played for the
+first time starts with the default settings (Settings > Change default
+settings). A choice list marks the current value with a
 tick; A chooses, B leaves it unchanged.
 
 ```screens
 screens-playing.png 4 The SELECT menu
 screens-playing.png 5 Angle
+screens-playing.png 20 Screen (this video)
 screens-playing.png 6 Seek step (all videos)
 screens-playing.png 8 90° right, paused
 screens-playing.png 12 90° left
@@ -204,12 +222,15 @@ menu.
   name shows at the right, "(none)" when there is none).
 - **Timing (this video)**: the offset now; *Timing +1 s*, *-1 s*,
   *+100 ms*, *-100 ms* change it. "+" shows the subtitles later, "−" earlier.
-- **Size** (all videos): *Small* (a small, thin font; Latin letters only:
+- **Size** (this video): *Small* (a small, thin font; Latin letters only:
   other text is drawn in Medium), *Medium* (default), *Big*. A cue too
   large for the screen is drawn one size smaller.
-- **Position** (all videos): *Top* or *Bottom* (default).
-- **Style** (all videos): *Border* (a black outline, default), *Bars*
+- **Position** (this video): *Top* or *Bottom* (default).
+- **Style** (this video): *Border* (a black outline, default), *Bars*
   (black bars behind the lines), *Half-transparent bars*.
+
+Size, position and style are saved for the video; a new video starts with
+those of Settings > Change default settings.
 
 ```screens
 screens-subtitles.png 9 The menu with Subtitles On
@@ -244,19 +265,19 @@ leave.
 | Row | Values (default first) | What it does |
 |---|---|---|
 | Lock | **Screen off**, Screen on | What the screen does when L+R locks during playback |
-| Subtitle size | Small, **Medium**, Big | As on the Subtitles page |
-| Subtitle position | Top, **Bottom** | As on the Subtitles page |
-| Subtitle style | **Border**, Bars, Half-transparent bars | As on the Subtitles page |
-| Seek step | 1 s, **10 s**, 1 min, 5 min, 10 min, 30 min | How far Left / Right seek |
 | Frame rate | Full, Half, **Auto** | Below |
-| Widescreen videos | **Original**, Zoom | Below |
 | Volume Boost | **Off**, On | Up / Down change the sound level during playback when On |
+| Change default settings | | Below |
 | About | | Six pages: version, keys, licence, credits; Left / Right turn the pages, B goes back |
+
+The seek step is chosen in the SELECT menu during playback (*Seeking*).
 
 ```screens
 screens-settings.png 0 Settings
-screens-settings.png 5 Frame rate
-screens-settings.png 6 About (page 1 of 6)
+screens-settings.png 1 Frame rate
+screens-settings.png 2 Change default settings
+screens-settings.png 3 Screen (new videos)
+screens-settings.png 4 About (page 1 of 6)
 ```
 
 **Frame rate.** A video converted with *skippable frames* (the converter's
@@ -266,10 +287,22 @@ the pictures, all the sound; it needs less of the GBA). *Auto* (default)
 leaves them out only when the player falls behind. Videos without skippable
 frames always play in full.
 
-**Widescreen videos.** A video converted at 240x136 (16:9) or 240x100
-(2.4:1) leaves black bars at the top and bottom. *Original* keeps the bars;
-*Zoom* fills the screen's height and cuts the sides (the GBA scales it, at
-no cost). Zoom applies to the normal and the upside-down angles.
+**Change default settings.** The settings a video starts with when it is
+played for the first time (videos already played keep their own, changed
+in the SELECT menu):
+
+| Row | Values (default first) |
+|---|---|
+| Angle | **Normal**, 90° right, 90° left, Upside down |
+| Screen | **Original**, Zoom, Stretch, Fill |
+| Subtitles | **On**, Off |
+| Subtitle size | Small, **Medium**, Big |
+| Subtitle position | Top, **Bottom** |
+| Subtitle style | **Border**, Bars, Half-transparent bars |
+| Reset to default | sets all of them back to the defaults (bold) |
+
+Subtitle timing and Import Subtitles belong to one video only, so they are
+not here.
 
 ## The PC converter
 
@@ -284,8 +317,8 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-2.0-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-2.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-3.0-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-3.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -332,13 +365,13 @@ command* puts the matching `gbvconv` command on the clipboard. Help >
 
 | Setting | Values (default first) | What it does |
 |---|---|---|
-| Size | **240x160** (full screen), 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. The wide sizes need less data and leave black bars (or use Widescreen: Zoom). The player never makes it smaller. |
+| Size | **Auto (fits the video)**, 240x160, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. *Auto*: a widescreen video (with Fit: Black bars) keeps only its picture lines and the player draws the bars, so its Screen setting (Zoom, Stretch, Fill) can fill the screen; other videos get 240x160. Wide sizes need less data. The player never makes it smaller. |
 | Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. |
 | Frame rate | 15, 20, **24** fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5. 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn, as on a TV); such a film keeps its own rate (23.976 or 24) and speed. 20 fps needs about 9 % less data and suits videos made at 25 or 30 fps. |
 | Quality | Low, **Medium**, High | Higher keeps more detail and makes bigger files. |
-| Peak rate | **104 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card. |
+| Peak rate | **160 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it (104) if playback stutters on a slow card. |
 | Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
-| Sound format | **GAC**, IMA ADPCM, PCM, none | Always mono. GAC (gbamp3's codec) sounds as clean as ADPCM with about 40 % less data (about 9.3 KiB/s at 32768 Hz); ADPCM needs half the data of 8-bit PCM. |
+| Sound format | **GAC**, No sound | Always mono. GAC (gbamp3's codec) sounds clean with little data (about 9.3 KiB/s at 32768 Hz). |
 | Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker); *even out* also makes quiet speech louder next to loud scenes. |
 | Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | 32768 Hz is the GBA sound output's own rate and sounds clearest; lower rates need less data and sound duller. The GBA plays the sound noise shaped (as gbamp3). |
 | Volume | **0 dB** (−20 to +20) | Louder or softer sound (after the level). |
@@ -365,13 +398,13 @@ gbvconv --info FILE.gbvideo                       what a file holds
 
 | Option | Values (default first) |
 |---|---|
-| `--size` | `240x160`, `240x136`, `240x100` |
+| `--size` | `auto` (default), `240x160`, `240x136`, `240x100` |
 | `--fit` | `bars`, `crop`, `stretch` |
 | `--fps` | `24`, `20`, `15` |
 | `--quality` | `medium`, `low`, `high` |
-| `--peak-rate KIB` | `104`; `0` = no cap |
+| `--peak-rate KIB` | `160`; `0` = no cap |
 | `--skippable` / `--no-skippable` | on |
-| `--audio` | `gac`, `adpcm`, `pcm`, `none` |
+| `--audio` | `gac`, `none` (`adpcm`, `pcm`: for tests) |
 | `--level` | `auto`, `dynamic`, `off` |
 | `--rate HZ` | `32768` |
 | `--gain DB` | `0` |
@@ -405,7 +438,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 2.0
+gbavideo 3.0
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 

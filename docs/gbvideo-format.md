@@ -64,11 +64,16 @@ other without padding (aligning every packet would cost about 5 KiB/s at
 | 256 | | reserved (0): room for later metadata (e.g. subtitles) |
 
 Picture sizes the converter makes (`--size`): 240x160 (full screen),
-240x136 (16:9) and 240x100 (2.4:1). The codec works on 8-line strips, so
+240x136 (16:9) and 240x100 (2.4:1); `auto` (the default since 3.0) with
+fit *bars* gives a video wider than 3:2 its own picture height (round(240 ×
+height / width), even, 48..160; coded height the next multiple of 8) and
+other videos 240x160. The codec works on 8-line strips, so
 240x100 is coded as 240x104 with the 100-line picture centred in it (two
 black lines above and below, which cost nothing); the header says height
-104, top line 28, picture lines 100. The player's "Widescreen: Zoom" fills
-the screen's height with the picture lines (hardware scaling).
+104, top line 28, picture lines 100. The player's per-video *Screen* setting (3.0)
+scales the picture lines with the hardware: *Zoom* to the screen's height
+(sides cut), *Stretch* to the whole screen, *Fill* stretched at most 1.25
+times with the sides cut.
 
 ## Keyframe index
 
@@ -146,7 +151,7 @@ exactly 672 samples (13379 Hz) or 912 (18157 Hz) per frame.
 
 ## Peak rate
 
-The converter's `--peak-rate` (default 104 KiB/s) caps what the player has
+The converter's `--peak-rate` (default 160 KiB/s since 3.0, 104 before) caps what the player has
 to read in any second: in every run of *W* = round(fps) consecutive packets
 (about one second: 20 at 19.91 fps), the bytes from the end of the packet
 before the run to the end of its last packet (picture, sound, headers and
@@ -268,7 +273,7 @@ Changed:
   scene cut: a mean |ΔY| above 28 that is also 3 times the recent average
   change (so a zoom or a fast pan, which change every frame evenly, do not
   cut a GOP every few frames), at least one second after the last keyframe.
-- **Peak-rate cap** (`--peak-rate KiB/s`, default 104): see "Peak rate"
+- **Peak-rate cap** (`--peak-rate KiB/s`, default 160): see "Peak rate"
   above. A frame that does not fit its room is an I-frame only if one fits;
   otherwise it becomes a P-frame that updates only the 4x4 blocks with the
   largest error gain that fit — the rest are refined by the following

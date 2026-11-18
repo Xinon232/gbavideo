@@ -415,9 +415,9 @@ static int lay(unsigned f, unsigned keep_lines) {
   /* where: centred; at the bottom / top, in the black bar beside the picture when it fits there */
   unsigned pl = vh->picture_height ? vh->picture_height : vh->height, bar;
   if (sideways) bar = 120 - pl / 3;
-  else bar = widescreen_zoom ? 0 : (160 - pl) / 2;
+  else bar = screen_mode != SCREEN_ORIGINAL ? 0 : (160 - pl) / 2;
   int bx = ((int)SW - (int)W) / 2, by;
-  if (save.set.sub_pos == SUB_TOP) by = H <= bar ? (int)(bar - H) / 2 : 2;
+  if ((vrec ? rec_sub_pos(vrec) : save.set.sub_pos) == SUB_TOP) by = H <= bar ? (int)(bar - H) / 2 : 2;
   else by = H <= bar ? (int)SH - (int)bar + (int)(bar - H) / 2 : (int)SH - (int)H - 2;
   /* tiles with text (text orientation): each line's box with its bar / outline */
   for (unsigned j = 0; j < th8; j++) occ[j] = 0;
@@ -471,9 +471,9 @@ static void layout(void) {
   sideways = angle == ANGLE_RIGHT || angle == ANGLE_LEFT;
   SW = sideways ? 160 : 240;
   SH = sideways ? 240 : 160;
-  style = save.set.sub_style;
+  style = vrec ? rec_sub_style(vrec) : save.set.sub_style;
   nxt.semi = style == SUB_HALF;
-  unsigned f = save.set.sub_size, used = f;
+  unsigned f = vrec ? rec_sub_size(vrec) : save.set.sub_size, used = f;
   int ok = 0;
   for (int k = (int)f; k >= 0 && !ok; k--) { used = (unsigned)k; ok = lay((unsigned)k, 0); }
   if (!ok) {                                     /* Small and still too much: the lines that fit */

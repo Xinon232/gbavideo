@@ -44,15 +44,23 @@ static void sanitize(void) {
   if (s->lock_screen > 1) s->lock_screen = 0;
   if (s->seek_step > 5) s->seek_step = 1;
   if (s->frame_mode > 2) s->frame_mode = 2;
-  if (s->widescreen > 1) s->widescreen = 0;
+  if (s->widescreen > 3) s->widescreen = SCREEN_ORIGINAL;
+  if (s->def_angle > 3) s->def_angle = ANGLE_NORMAL;
+  if (s->def_sub_off > 1) s->def_sub_off = 0;
   if (s->boost_on > 1 || s->boost_level > 3) s->boost_on = s->boost_level = 0;
   if (s->sub_size > 2) s->sub_size = SUB_MEDIUM;
   if (s->sub_pos > 1) s->sub_pos = SUB_BOTTOM;
   if (s->sub_style > 2) s->sub_style = SUB_BORDER;
   stamp = 0;
   for (unsigned i = 0; i < SAVE_RECORDS; i++) {
-    if (save.rec[i].angle > 3) save.rec[i].angle = 0;
-    save.rec[i].flags &= SUBF_ON | SUBF_SET;
+    struct video_rec *r = &save.rec[i];
+    if (r->angle > 15) r->angle = 0;
+    /* 2.x: the look and the screen mode were for all videos: the record takes them */
+    if (!(r->flags & SUBF_LOOK)) {
+      rec_set_look(r, s->sub_size, s->sub_pos, s->sub_style);
+      rec_set_screen(r, s->widescreen);
+    }
+    if (rec_sub_size(r) > 2 || rec_sub_style(r) > 2) rec_set_look(r, SUB_MEDIUM, rec_sub_pos(r), SUB_BORDER);
     if (save.rec[i].sub_timing > SUB_TIMING_MAX || save.rec[i].sub_timing < -SUB_TIMING_MAX) save.rec[i].sub_timing = 0;
     if (save.rec[i].used > stamp) stamp = save.rec[i].used;
   }
@@ -131,6 +139,12 @@ struct video_rec *save_video(const char *name, uint64_t size, int create) {
     save.rec[i].size_lo = k.size_lo;
     save.rec[i].size_hi = k.size_hi;
     save.rec[i].frame = NO_BOOKMARK;
+    /* 3.0: a new video starts with the default settings */
+    const struct settings *s = &save.set;
+    save.rec[i].angle = (uint8_t)(s->def_angle & 3u);
+    rec_set_screen(&save.rec[i], s->widescreen);
+    rec_set_look(&save.rec[i], s->sub_size, s->sub_pos, s->sub_style);
+    if (s->def_sub_off) save.rec[i].flags |= SUBF_SET;   /* (chosen: Off) */
   }
   save.rec[i].used = ++stamp;
   return &save.rec[i];

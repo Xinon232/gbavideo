@@ -10,7 +10,7 @@ import os
 import sys
 
 APP_NAME = 'GBA Video Converter'
-VERSION = '2.0'
+VERSION = '3.0'
 
 # gbvconv.py and gbvfile.py live in the folder above this package
 _here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
