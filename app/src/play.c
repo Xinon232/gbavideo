@@ -408,8 +408,10 @@ static int decode_packet(const struct gbv_packet *k0) {
 }
 
 /* Shows the pending picture now (we are at its VBlank). */
+static uint32_t menu_closed_vbl;   /* (tests: the first picture after the menu) */
 static void show_pending(int on_time) {
   volatile struct gbv_stats *s = STATS;
+  if (menu_closed_vbl) { s->menu_pad[0] = vblank_count - menu_closed_vbl; menu_closed_vbl = 0; }
   if (audio_pending && hdr.audio_format) {
 #ifndef GBV_NO_AV_ALIGN
     audio_align(pend_abs);
@@ -614,6 +616,7 @@ static void resync_stream(void) {
   volatile struct gbv_stats *s = STATS;
   uint32_t target = shown_frame;
   struct gbv_key k;
+  uint32_t v0 = vblank_count, pics = 0;
   play_ring_lost = 0;
   s->resyncs++;
   if (!restart(key_find(target), &k)) { st.error = 97; return; }
@@ -627,8 +630,12 @@ static void resync_stream(void) {
     /* (a skippable picture before the target: nothing depends on it) */
     if ((p.flags & GBV_PKT_SKIPPABLE) && next < target) { pass_packet(&p); continue; }
     decode_packet(&p);
+    pics++;
     front ^= 1;                                  /* (blank: the buffers swap at once) */
   }
+  s->resync_vbls = vblank_count - v0;
+  s->resync_pics = pics;
+  if (s->resync_vbls > s->resync_max_vbls) s->resync_max_vbls = s->resync_vbls;
   have_pending = 0;
   shown_frame = pend_frame;
   s->shown_frame = pend_frame;
@@ -646,6 +653,34 @@ static void last_picture_back(void) {
   picture_back();
 }
 
+/* 4.0: the picture on screen (or the one decoded but not shown yet) and its
+ * palette are kept in EWRAM while the menu draws over both screen buffers;
+ * after it they are put back and playback goes on from the stream as it was,
+ * without decoding from the keyframe again (resync_stream: up to 4 s of
+ * pictures, about 1 s). Only when the menu used the stream ring (subtitles
+ * switched on, Import Subtitles) is the stream started again. */
+static uint8_t menu_pic[GBV_WIDTH * 160] __attribute__((aligned(4)));   /* (bss: EWRAM) */
+static uint16_t menu_pal[256] __attribute__((aligned(4)));
+
+static void keep_picture(int pending) {
+  const uint8_t *from = page[pending ? front ^ 1 : front];   /* (pending: decoded into the hidden buffer) */
+  copy_frame(menu_pic, from, hdr.height * GBV_WIDTH);
+  const uint16_t *pal = pending && gbv_palette_new ? gbv_palette : pal_shown;
+  for (unsigned i = 0; i < 256; i++) menu_pal[i] = pal[i];
+}
+
+static void picture_kept_back(void) {
+  clear_pages();                                 /* (the menu's pixels; the lines outside the picture black) */
+  copy_frame(page[0], menu_pic, hdr.height * GBV_WIDTH);
+  copy_frame(page[1], menu_pic, hdr.height * GBV_WIDTH);
+  back_stale = 0;
+  have_pending = 0;
+  for (unsigned i = 0; i < 256; i++) pal_shown[i] = menu_pal[i];
+  gbv_palette_new = 0;
+  STATS->menu_pad[1]++;                          /* (tests: menus left without decoding again) */
+  if (!paused && !ended) prefill();
+}
+
 /* The SELECT menu: playback pauses; Continue goes on as before. */
 enum { ACT_NONE, ACT_QUIT };
 static int open_menu(void) {
@@ -653,6 +688,7 @@ static int open_menu(void) {
   int was_paused = paused;
   if (!paused && !ended) audio_stop();
   seek_dir = 0;
+  keep_picture(have_pending);
   promote_pending();
   overlay_hide();
   uint32_t st0 = s->state;
@@ -660,11 +696,18 @@ static int open_menu(void) {
   s->menu_opens++;
   unsigned old_step = seek_step_s;
   int r = playback_menu(vtitle, vrec);
+  menu_closed_vbl = vblank_count;
   if (seek_step_s != old_step) settings_dirty = 1;
   STATS->screen = SCR_PLAYBACK;
   if (r == MENU_LIST_SAVE) { play_bookmark(); return ACT_QUIT; }
   if (r == MENU_LIST_NOSAVE) return ACT_QUIT;
-  resync_stream();                               /* (the menu drew over both screen buffers) */
+  {
+    uint32_t v0 = vblank_count;
+    if (play_ring_lost) resync_stream();         /* (the menu used the stream ring: from the keyframe again) */
+    else picture_kept_back();                    /* (the menu drew over both screen buffers) */
+    s->menu_pad[0] = 0;
+    s->resync_vbls = vblank_count - v0;
+  }
   picture_back();
   subs_redraw(frame_ms(shown_frame));
   if (subs_enabled() && subs_status() != SUBS_OK) {
@@ -692,7 +735,7 @@ static int handle_keys(void) {
     return ACT_NONE;
   }
   if ((k & (KEY_L | KEY_R)) == (KEY_L | KEY_R) && (p & (KEY_L | KEY_R))) { lock(); return ACT_NONE; }
-  if (p & KEY_SELECT) return open_menu();
+  if (p & KEY_SELECT) { STATS->menu_key_vbl = vblank_count; return open_menu(); }
   if (p & KEY_START) {
     show_text(play_bookmark() ? "Saving failed" : "Bookmark saved", 60);
   }
@@ -817,7 +860,15 @@ static int wait_until(uint32_t d, int pending) {
       else if (to16 == 16 && left > est16 + MARGIN && stream_free() >= 8192) want = 16;
       else if (left > est4 + MARGIN) want = to16 < 4 ? to16 : 4;
     }
-    if (want && timed_read(want)) continue;
+    if (want && timed_read(want)) {
+      /* 4.0: a key between card reads too (reading ahead can last until the
+       * picture is due: SELECT, A, ... waited for it) */
+      if (keys_held() != input_held || (keys_seen & ~input_held)) {
+        if (handle_keys() == ACT_QUIT) return 1;
+        if (paused || seek_dir || ended || (pending && !have_pending)) return -1;
+      }
+      continue;
+    }
     if (subs_work(left > MARGIN ? left - MARGIN : 0)) continue;   /* the next subtitle, a piece at a time */
     overlay_tick();
     halt();

@@ -34,7 +34,7 @@ from fractions import Fraction
 
 import numpy as np
 
-VERSION = '3.0'
+VERSION = '4.0'
 W = 240
 GBA_CLOCK = 16777216
 CYCLES_PER_REFRESH = 280896
@@ -1060,8 +1060,8 @@ def shape8(values):
 # --------------------------------------------------------------------------
 # Container
 # --------------------------------------------------------------------------
-FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '24': REFRESH * 2 / 5}
-MAX_FPS = Fraction(24)         # faster plays smoothly only for easy videos (30 fps was dropped in 1.3)
+FPS_CHOICES = {'15': REFRESH / 4, '20': REFRESH / 3, '24': REFRESH * 2 / 5, '30': REFRESH / 2}
+MAX_FPS = REFRESH / 2          # 30 (29.86): back in 4.0 (dropped in 1.3; the 2.0 player plays it, peak rate 104 by default)
 SIZES = {'240x160': (160, 160), '240x136': (136, 136), '240x100': (104, 100)}   # name: (coded height, picture height)
 
 
@@ -1086,8 +1086,6 @@ def size_of(name, fit, width=0, height=0):
 def snap_fps(fps, exact):
     if str(fps) in FPS_CHOICES:
         return FPS_CHOICES[str(fps)]
-    if str(fps) == '30':
-        return REFRESH / 2              # (refused below but in tests)
     fps = float(fps)
     f = Fraction(fps).limit_denominator(100000)
     if not exact:
@@ -1471,6 +1469,17 @@ def info_main(paths):
 # Options and the conversion (shared by this command line and the window)
 # --------------------------------------------------------------------------
 DEFAULT_PEAK_RATE = 160.0        # KiB/s, the whole stream (docs/gbvideo-format.md; 3.0: was 104)
+DEFAULT_PEAK_RATE_30 = 104.0     # at 30 fps (4.0): decoding 30 pictures a second leaves less time to read
+
+
+def default_peak_rate(fps):
+    """The peak rate the converter uses unless one is given (4.0): 104 KiB/s at
+    30 fps (measured: 160 makes a fast pan late on a slow card), else 160."""
+    try:
+        fast = float(fps) > 25.5          # 30, 29.97: snapped to 29.86 (2 refreshes a picture)
+    except ValueError:
+        fast = False
+    return DEFAULT_PEAK_RATE_30 if fast else DEFAULT_PEAK_RATE
 AUDIO_RATES = (10512, 13379, 18157, 21024, 26758, 32768)
 
 
@@ -1486,8 +1495,8 @@ def build_parser():
                     help='how the source fills the size: bars (keep the whole picture, black bars; default), '
                          'crop (fill, cut the edges), stretch')
     ap.add_argument('--fps', default='24',
-                    help='frame rate: 15, 20 or 24 (default) (59.7275 / 4, / 3, / 2.5); other values up to 24 are snapped to '
-                         '59.7275/k when within 1%%')
+                    help='frame rate: 15, 20, 24 (default) or 30 (59.7275 / 4, / 3, / 2.5, / 2); other values up to 30 are '
+                         'snapped to 59.7275/k when within 1%%. 30 fps: peak rate 104 unless given')
     ap.add_argument('--exact-fps', action='store_true', help='do not snap the frame rate to the GBA refresh')
     ap.add_argument('--gba-24', action='store_true',
                     help='at 24 fps, use the GBA\'s 23.89 fps (2.5 refreshes a picture) also for a film made at 23.976 '
@@ -1525,9 +1534,9 @@ def build_parser():
     ap.add_argument('--force-i', type=float, default=0.7, help='updated fraction above which a P-frame becomes an I-frame')
     ap.add_argument('--skippable', action=argparse.BooleanOptionalAction, default=True,
                     help='make every second frame of a GOP a non-reference frame the player may skip (default on)')
-    ap.add_argument('--peak-rate', type=float, default=DEFAULT_PEAK_RATE,
+    ap.add_argument('--peak-rate', type=float, default=None,
                     help='peak rate cap in KiB/s: the most the player reads in any one second (whole stream: '
-                         'picture, sound and padding); default 104 (about 88 KiB/s of picture with ADPCM 32768 Hz); 0 = no cap')
+                         'picture, sound and padding); default 160 (at 30 fps 104); 0 = no cap')
     ap.add_argument('--audio', choices=['none', 'pcm', 'adpcm', 'gac'], default='gac',
                     help='sound format (mono): gac (default; gbamp3\'s GAC codec, about 9.3 KiB/s at 32768 Hz) or none '
                          '(3.0: adpcm and pcm are kept for tests only)')
@@ -1560,6 +1569,8 @@ def parse_options(argv):
         raise ConvertError('height must be a multiple of 8 between 8 and 160')
     if a.audio != 'none' and not 4000 <= a.rate <= 65536:
         raise ConvertError('audio rate must be between 4000 and 65536 Hz')
+    if a.peak_rate is None:
+        a.peak_rate = default_peak_rate(a.fps)
     if a.peak_rate < 0 or (0 < a.peak_rate < 16):
         raise ConvertError('peak rate must be 0 (no cap) or at least 16 KiB/s')
     if a.start < 0 or a.duration < 0:
@@ -1654,7 +1665,7 @@ def convert(a, progress=None, cancel=None):
             prm[k] = getattr(a, k)
     fps = film_fps(a, snap_fps(a.fps, a.exact_fps))
     if fps > MAX_FPS * Fraction(1001, 1000) and not a.test_fast_fps:
-        raise ConvertError('frame rate at most 24: faster plays smoothly only for easy videos')
+        raise ConvertError('frame rate at most 30')
     win = max(1, int(round(float(fps))))                  # the peak-rate window: one second of frames
     peak_bytes = int(a.peak_rate * 1024) if a.peak_rate > 0 else 0
     prm.update(skippable=a.skippable, peak_bytes=peak_bytes, win=win, fps=float(fps), motion=not a.no_motion,

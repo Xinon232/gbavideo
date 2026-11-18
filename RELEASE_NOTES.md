@@ -1,3 +1,45 @@
+# gbavideo 4.0
+
+Videos of the 2.0 and 3.0 converters play as before; settings and bookmarks
+are kept.
+
+## Continue after the menu at once
+
+- **Continue (and every other way back from the SELECT menu) takes about
+  0.07 s** instead of up to 1.1 s (1.7 s on a slow card). The menu draws
+  over both screen buffers; until 3.0 the player then read the video again
+  from the last keyframe (up to 4 s back) and decoded every picture up to
+  the paused one unseen. Now the picture on screen and its palette are kept
+  in memory while the menu is open and put back after it, and playback goes
+  on from where it was. Only when the menu needed the video's read buffer
+  (switching subtitles on, Import Subtitles) is the video read from the
+  keyframe again, as before. Measured on the cart models at the worst place
+  (just before a keyframe): Continue to the next picture 4 refreshes (was
+  67, slow card 94 to 100).
+- **The buttons are read between card reads too.** Reading ahead could last
+  until the next picture was due, and a press (SELECT, A, ...) waited for it.
+
+## Converter: 30 fps is back
+
+- **30 fps is back** in the converter (window and `--fps 30`): 59.73 / 2 =
+  29.86 pictures a second, each shown for 2 refreshes. For videos made at
+  30 fps (games, phone videos, animation). Removed in 1.3 because it played
+  smoothly only for easy videos; the 2.0 player (256 colours, two screen
+  buffers) decodes fast enough: on the cart models a fast pan, a Mandelbrot
+  zoom and Big Buck Bunny play at 30 fps without a late picture.
+- **Peak rate 104 KiB/s at 30 fps.** Decoding 30 pictures a second leaves
+  less time to read the card, so a lower rate is safe. Measured on a slower
+  card model with a fast pan: 30 fps at 104 KiB/s no late picture, at 160
+  1153 of 2688 late, with no cap also the sound broke up (24 fps at 160: 340
+  late). Choosing 30 in the window sets 104 (and 24 again 160, unless the
+  rate was changed by hand); `--fps 30` uses 104 unless `--peak-rate` is
+  given. A higher rate gives sharper busy scenes, never smoother playback.
+  The defaults stay 24 fps and 160 KiB/s.
+- The manual explains which peak rate suits which frame rate (The PC
+  converter > Frame rate and peak rate).
+- The window's *Settings explained* is up to date again (Auto size, 30 fps,
+  peak rate 160, GAC).
+
 # gbavideo 3.0
 
 Videos made by the 2.0 converter play as before; settings and bookmarks

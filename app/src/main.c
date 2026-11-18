@@ -35,7 +35,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "3.0"
+#define VERSION "4.0"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -277,6 +277,7 @@ enum { M_CONTINUE, M_SAVE, M_NOSAVE, M_ANGLE, M_SCREEN, M_SUBS, M_SEEK, M_ROWS }
 static const struct video_rec *menu_rec;
 static void menu_row(const struct list *l, unsigned i, struct row *o) {
   (void)l;
+  if (!STATS->menu_drawn_vbl) STATS->menu_drawn_vbl = vblank_count;   /* (tests: when the menu is first drawn) */
   switch (i) {
   case M_CONTINUE: strcpy(o->text, "Continue"); break;
   case M_SAVE: strcpy(o->text, "Back to list (save)"); break;
@@ -431,6 +432,7 @@ static void subs_page(struct video_rec *rec) {
 
 int playback_menu(const char *t, struct video_rec *rec) {
   menu_rec = rec;
+  STATS->menu_drawn_vbl = 0;
   ui_begin();
   struct list l = {.title = t, .count = M_ROWS, .exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_MENU,
                    .row = menu_row};
