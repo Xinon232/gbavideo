@@ -21,9 +21,9 @@ AUDIO = [('gac', 'GAC'), ('none', 'No sound')]   # 3.0: ADPCM and PCM only on th
 LEVELS = [('auto', 'Louder (recommended)'), ('dynamic', 'Louder, even out quiet and loud parts'), ('off', 'As in the video')]
 RATES = list(gbvconv.AUDIO_RATES)
 
-DEFAULTS = dict(size='auto', fit='bars', fps='24', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
+DEFAULTS = dict(size='auto', fit='bars', fps='30', quality='medium', peak_rate=gbvconv.DEFAULT_PEAK_RATE,
                 skippable=True, audio='gac', level='auto', rate=32768, gain=0.0, copy_srt=True)
-SETTINGS_VERSION = 4           # 2.0: GAC and levelling the new defaults (2), 24 fps (3); 3.0: Auto size, peak rate 160 (4): saved older settings take them
+SETTINGS_VERSION = 5           # 2.0: GAC and levelling the new defaults (2), 24 fps (3); 3.0: Auto size, peak rate 160 (4); 4.2: 30 fps, 200 (5): saved older settings take them
 
 
 def clean_settings(s):

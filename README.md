@@ -64,7 +64,7 @@ The instruction manual with every screen and key is
 The converter's command line does the same as the window:
 
 ```sh
-gbvconv film.mkv film.gbvideo                    # the defaults: auto size, 24 fps, medium quality, peak 160 KiB/s
+gbvconv film.mkv film.gbvideo                    # the defaults: auto size, 30 fps, medium quality, peak 200 KiB/s
 gbvconv film.mkv film.gbvideo --size 240x136 --quality high
 gbvconv --info film.gbvideo
 ```

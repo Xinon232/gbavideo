@@ -1,3 +1,35 @@
+# gbavideo converter 4.2
+
+The GBA side is unchanged (gbavideo 4.0).
+
+- **New defaults: 30 fps and a peak rate of 200 KiB/s** (were 24 fps and
+  160). Measured: the picture of 24 fps at 160 (fast pan 30.2 against 29.8
+  dB, film 28.4 against 28.3) with smoother motion; on the SuperCard,
+  EverDrive and Omega models a fast pan, a film and a Mandelbrot zoom play
+  without a late picture, skipped picture or sound gap. A card needs about
+  500 KiB/s in the speed test ROM (on a slowed card model the fast pan is
+  late and the sound breaks up: then 160 or 104).
+- The window takes the new defaults once (saved frame rate and peak rate
+  of older versions are reset); other saved settings stay.
+- The manual's *Frame rate and peak rate* explains why 30 fps / 200 is the
+  optimal setting and what to choose when a card is slower.
+
+# gbavideo converter 4.1
+
+The GBA side is unchanged (gbavideo 4.0).
+
+- **30 fps keeps the peak rate of 160 KiB/s** (4.0 switched to 104 when 30
+  fps was chosen). All defaults stay as they were: 24 fps, 160 KiB/s, Size
+  Auto, Fit Black bars, GAC.
+- Measured (PSNR against the source, the player's decoder): at 30 fps and
+  160 KiB/s a calm film looks as at 24 fps (28.3 dB both); a fast pan is a
+  little more washed out (27.3 dB against 29.8 at 24 fps), at 200 KiB/s as
+  at 24 fps (30.2). On a slower card model a fast pan at 30 fps and 160
+  comes late, at 104 not.
+- The manual's *Frame rate and peak rate* says when to choose 160 (normal
+  cards), 200 (fast action on a fast card) or 104 (a slower card that
+  stutters) at 30 fps; the window's help and tooltips say the same.
+
 # gbavideo 4.0
 
 Videos of the 2.0 and 3.0 converters play as before; settings and bookmarks
