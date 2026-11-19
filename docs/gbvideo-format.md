@@ -151,7 +151,7 @@ exactly 672 samples (13379 Hz) or 912 (18157 Hz) per frame.
 
 ## Peak rate
 
-The converter's `--peak-rate` (default 160 KiB/s since 3.0, 104 before) caps what the player has
+The converter's `--peak-rate` (default 200 KiB/s since 4.2, 160 from 3.0, 104 before) caps what the player has
 to read in any second: in every run of *W* = round(fps) consecutive packets
 (about one second: 20 at 19.91 fps), the bytes from the end of the packet
 before the run to the end of its last packet (picture, sound, headers and
@@ -273,7 +273,7 @@ Changed:
   scene cut: a mean |ΔY| above 28 that is also 3 times the recent average
   change (so a zoom or a fast pan, which change every frame evenly, do not
   cut a GOP every few frames), at least one second after the last keyframe.
-- **Peak-rate cap** (`--peak-rate KiB/s`, default 160): see "Peak rate"
+- **Peak-rate cap** (`--peak-rate KiB/s`, default 200): see "Peak rate"
   above. A frame that does not fit its room is an I-frame only if one fits;
   otherwise it becomes a P-frame that updates only the 4x4 blocks with the
   largest error gain that fit — the rest are refined by the following

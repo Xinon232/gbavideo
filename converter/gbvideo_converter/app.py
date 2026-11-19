@@ -214,10 +214,9 @@ class MainWindow(QMainWindow):
                                 'and cuts the edges, stretch fills it and distorts.')
         f.addRow('Fit:', self.cmb_fit)
         self.cmb_fps = self._combo(core.FPS)
-        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2.5, / 2). 24 (default) keeps every picture of a film '
-                                'made at 24 fps; 20 needs less data and suits videos made at 25 fps. 30 suits videos made at '
-                                '30 fps (games, phones): smoother motion, a little less detail; choosing it sets the peak '
-                                'rate to 104 KiB/s.')
+        self.cmb_fps.setToolTip('Pictures per second (59.73 / 4, / 3, / 2.5, / 2). 30 (default) with a peak rate of 200 KiB/s: '
+                                'smooth motion with the detail of 24 fps / 160. 24 keeps every picture of a film made at '
+                                '24 fps and needs less data (160 KiB/s); 20 needs even less.')
         f.addRow('Frame rate:', self.cmb_fps)
         self.cmb_quality = self._combo(core.QUALITIES)
         self.cmb_quality.setToolTip('Compression quality: higher keeps more detail and makes larger files.')
@@ -228,8 +227,8 @@ class MainWindow(QMainWindow):
         self.spin_peak.setSuffix(' KiB/s')
         self.spin_peak.setSpecialValueText('No cap')
         self.spin_peak.setToolTip('The most data the GBA reads from the card in any one second (picture, sound and '
-                                  'padding). 160 KiB/s is the default (104 at 30 fps); lower it if a card stutters. '
-                                  '0 = no cap.')
+                                  'padding). 200 KiB/s is the default (for 30 fps); if a card stutters, lower it (160, or 104 '
+                                  'on a slow card). 0 = no cap.')
         f.addRow('Peak rate:', self.spin_peak)
         self.chk_skip = QCheckBox('Skippable frames')
         self.chk_skip.setToolTip('Every second frame may be skipped by the player when it falls behind '
@@ -344,8 +343,6 @@ class MainWindow(QMainWindow):
         row.addWidget(self.lbl_status)
         outer.addLayout(row)
 
-        self.cmb_fps.currentIndexChanged.connect(self._fps_edited)      # (before the write-back below)
-        self._fps_was = None
         for w in (self.cmb_size, self.cmb_fit, self.cmb_fps, self.cmb_quality, self.cmb_audio, self.cmb_level, self.cmb_rate):
             w.currentIndexChanged.connect(self._settings_edited)
         for w in (self.spin_peak, self.spin_gain):
@@ -398,6 +395,9 @@ class MainWindow(QMainWindow):
             saved.pop('fps', None)            # 2.0: 24 fps the new default
         if ver < 4:
             saved.pop('size', None)           # 3.0: Auto size and peak rate 160 the new defaults
+            saved.pop('peak_rate', None)
+        if ver < 5:
+            saved.pop('fps', None)            # 4.2: 30 fps and peak rate 200 the new defaults
             saved.pop('peak_rate', None)
 
         self.defaults = core.clean_settings(saved)
@@ -574,17 +574,6 @@ class MainWindow(QMainWindow):
             gain=self.spin_gain.value(),
             copy_srt=self.chk_srt.isChecked()))
 
-    def _fps_edited(self, *_):
-        """30 fps (4.0): the peak rate follows when it is the other's default
-        (160 -> 104 on choosing 30, 104 -> 160 on leaving it); a rate set by hand stays."""
-        fps = self.cmb_fps.currentData()
-        was, self._fps_was = self._fps_was, fps
-        if self._loading or was is None or was == fps:
-            return
-        old, new = gbvconv.default_peak_rate(was), gbvconv.default_peak_rate(fps)
-        if old != new and self.spin_peak.value() == old:
-            self.spin_peak.setValue(new)
-
     def _settings_edited(self, *_):
         self._update_audio_enabled()
         if self._loading:
@@ -724,10 +713,9 @@ class MainWindow(QMainWindow):
                          f'(a typical film; at most {core.human_bytes(e["max_bytes"])}).')
         lines.append(f'Data rate: about {e["typical_kibs"]:.0f} KiB/s on average, at most {e["peak_kibs"]:.0f} KiB/s '
                      f'in any second (peak cap: {cap}); sound {e["audio_kibs"]:.1f} KiB/s.')
-        safe = gbvconv.default_peak_rate(s['fps'])
-        if s['peak_rate'] == 0 or s['peak_rate'] > safe:
-            lines.append(f'<span style="color:#b06000">Above {safe:g} KiB/s{" at 30 fps" if s["fps"] == "30" else ""} '
-                         f'a slow card may make the picture stutter.</span>')
+        if s['peak_rate'] == 0 or s['peak_rate'] > gbvconv.DEFAULT_PEAK_RATE:
+            lines.append(f'<span style="color:#b06000">Above {gbvconv.DEFAULT_PEAK_RATE:g} KiB/s a slow card may make '
+                         f'the picture stutter.</span>')
         if self.jobs and len(self.jobs) > 1:
             tot = sum(core.estimate(j.settings, j.duration() or 0)['typical_bytes'] for j in self.jobs)
             lines.append(f'All {len(self.jobs)} videos: about {core.human_bytes(tot)}.')
@@ -1027,16 +1015,14 @@ setting (Zoom, Stretch, Fill) can fill the screen; other videos get 240x160. The
 <p><b>Fit</b>: <i>Black bars</i> keeps the whole picture; <i>Crop</i> fills the size and cuts the edges;
 <i>Stretch</i> fills it and distorts.</p>
 <p><b>Frame rate</b>: 15, 20, 24 or 30 pictures per second (the GBA's 59.73 Hz refresh / 4, / 3, / 2.5, / 2).
-24 fps (default) keeps every picture of a film made at 24 fps (shown for 2 and 3 refreshes in turn, as on a TV).
-20 fps needs less data. 30 fps suits videos made at 30 fps (games, phone videos, animation): smoother motion,
-but the GBA decodes 30 pictures a second and has less time left to read the card, so use a peak rate of
-104 KiB/s (set by itself when you choose 30) and the same data spread over more pictures shows a little less
-detail in busy scenes.</p>
+30 fps (default) with the default peak rate of 200 KiB/s gives the smoothest motion with the detail of 24 fps at
+160 KiB/s (measured). 24 fps keeps every picture of a film made at 24 fps (shown for 2 and 3 refreshes in turn, as
+on a TV) and needs less data: with 160 KiB/s it suits a slower card. 20 fps needs even less.</p>
 <p><b>Quality</b>: Low, Medium, High. Higher keeps more detail and makes larger files.</p>
 <p><b>Peak rate</b>: the most data the GBA reads in any second (picture, sound and padding).
-160 KiB/s is the default (at 30 fps: 104). Higher keeps busy scenes sharper but needs a faster card;
-lower it when playback stutters (the card speed test ROM tells what a card manages). At 30 fps more than
-104 KiB/s often stutters on slower cards; above 160 or with no cap even the sound can break up.</p>
+200 KiB/s is the default. Higher keeps busy scenes sharper but needs a faster card; lower it when playback
+stutters (the card speed test ROM tells what a card manages: 30 fps at 200 needs about 500 KiB/s, 24 fps at 160
+about 400). Above 200 or with no cap a slow card can make even the sound break up.</p>
 <p><b>Skippable frames</b>: every second frame may be skipped when the GBA falls behind (Settings &gt;
 Frame rate: Auto or Half). About 20 % larger files; recommended.</p>
 <h3>Sound</h3>
