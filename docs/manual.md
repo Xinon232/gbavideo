@@ -1,4 +1,4 @@
-# gbavideo 4.0
+# gbavideo 4.1
 
 ## Instruction manual
 
@@ -494,7 +494,7 @@ welcome.
 
 ## About / licence
 
-gbavideo 4.0
+gbavideo 4.1
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 

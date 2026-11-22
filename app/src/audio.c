@@ -20,6 +20,7 @@
  * EZ-Flash Omega maps its kernel over the ROM. */
 #include <string.h>
 #include "audio.h"
+#include "input.h"
 #include "hw.h"
 #include "stats.h"
 
@@ -70,11 +71,13 @@ IWRAM_CODE void irq_handler(void) {
       STATS->underrun_samples += 16;
     }
     STATS->audio_played += 16;
-    keys_seen |= ~R16(REG_KEYINPUT) & 0x3FFu;  /* a tap between two frames (input.c) */
+    uint32_t raw = ~R16(REG_KEYINPUT) & 0x3FFu;   /* 4.1: debounced (input.h) */
+    keys_seen |= (raw == keys_db_state && raw == keys_db_raw) ? raw : keys_debounce(raw);  /* a tap between two frames (input.c) */
   }
   if (f & IRQ_VBLANK) {
     STATS->vbl_now = ++vblank_count;
     uint32_t k = ~R16(REG_KEYINPUT) & 0x3FFu;
+    if (k != keys_db_state || k != keys_db_raw) k = keys_debounce(k);   /* 4.1: debounced (input.h) */
 #ifdef GBV_KEY_LATCH
     keys_edges |= k & ~keys_now;
 #endif

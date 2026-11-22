@@ -1,3 +1,16 @@
+# gbavideo 4.1
+
+Videos, settings and bookmarks of 4.0 are kept; the converter stays 4.2.
+
+- **One press is one step.** A D-pad or button contact that bounces when
+  it is released (opens and closes again for about a millisecond) could
+  count as a second press while a video played (the sound interrupt reads
+  the keys about every millisecond): about 1 release in 16 with such a
+  contact. Every button now ignores a change that follows another within
+  8 ms; a clean press or release is seen as fast as before. The same fix as
+  gbamp3 13.3; the code the interrupt runs for it is in RAM (the EZ-Flash
+  Omega has no ROM while it reads the card).
+
 # gbavideo converter 4.2
 
 The GBA side is unchanged (gbavideo 4.0).

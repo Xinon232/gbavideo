@@ -21,6 +21,19 @@ void input_reset(void);
 /* After a wake or an unlock: no presses until every key has been up for
  * INPUT_QUIET frames (a bouncing START is not a second press; gbamp3). */
 #define INPUT_QUIET 6u
+/* 4.1: contact bounce (gbamp3 13.3). A key's state follows the keypad at
+ * once when its contact had been quiet for INPUT_DEBOUNCE cycles (8 ms)
+ * before the change; a change within 8 ms of another waits until the
+ * contact has been quiet for 8 ms. A D-pad contact that opened and closed
+ * again on release was a second press (about 1 release in 16 while a video
+ * played: the sound interrupt reads the keys about every millisecond). */
+#define INPUT_DEBOUNCE 134218u
+extern volatile uint32_t keys_db_state, keys_db_raw;   /* debounced keys; keys as last read */
+/* A key read moved (raw differs from keys_db_state or keys_db_raw): the
+ * debounced keys. Called with interrupts off or from the interrupt. */
+uint32_t keys_debounce(uint32_t raw);
+/* The debounced keys now (interrupts off around the read). */
+unsigned keys_debounced(void);
 void input_guard(void);
 /* Refreshes for which `key` has been held without a break (0: up). */
 uint32_t input_held_for(unsigned key);

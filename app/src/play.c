@@ -863,7 +863,7 @@ static int wait_until(uint32_t d, int pending) {
     if (want && timed_read(want)) {
       /* 4.0: a key between card reads too (reading ahead can last until the
        * picture is due: SELECT, A, ... waited for it) */
-      if (keys_held() != input_held || (keys_seen & ~input_held)) {
+      if (keys_debounced() != input_held || (keys_seen & ~input_held)) {
         if (handle_keys() == ACT_QUIT) return 1;
         if (paused || seek_dir || ended || (pending && !have_pending)) return -1;
       }
@@ -873,7 +873,7 @@ static int wait_until(uint32_t d, int pending) {
     overlay_tick();
     halt();
     subs_now();
-    if (keys_held() != input_held || (keys_seen & ~input_held) || locked) {   /* a key: handle it now */
+    if (keys_debounced() != input_held || (keys_seen & ~input_held) || locked) {   /* a key: handle it now */
       if (handle_keys() == ACT_QUIT) return 1;
       if (paused || seek_dir || ended || (pending && !have_pending)) return -1;
     }
