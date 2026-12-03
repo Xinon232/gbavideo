@@ -5,7 +5,9 @@
 /* On the GBA the parsing runs from IWRAM as ARM code (ROM code is several
  * times slower): building the index of a film's file takes a fraction of a
  * second instead of seconds. */
-#if defined(__arm__) && !defined(GBV_HOST)
+/* 5.0: SRT_ROM builds a second copy (symbols *_rom) that runs from ROM, for
+ * songs: the MP3 decoder then holds the IWRAM overlay place of this one. */
+#if defined(__arm__) && !defined(GBV_HOST) && !defined(SRT_ROM)
 #define HOT __attribute__((section(".iwram.srt"), target("arm"), noinline))
 #else
 #define HOT

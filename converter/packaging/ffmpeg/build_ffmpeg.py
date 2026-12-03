@@ -228,6 +228,9 @@ def check(ff, work):
     if WIN:
         dlls = re.findall(r'DLL Name:\s*(\S+)', text)
         foreign = [d for d in dlls if d.lower().startswith('lib')]
+    elif sys.platform == 'darwin':          # otool -L: only macOS's own libraries
+        dlls = [ln.split()[0] for ln in text.splitlines() if ln.strip()]
+        foreign = [d for d in dlls if not d.startswith(('/usr/lib/', '/System/Library/'))]
     else:
         dlls = [ln.split()[0] for ln in text.splitlines() if ln.strip()]
         foreign = [d for d in dlls if not re.match(r'(linux-vdso|/lib.*/ld-linux|ld-linux|libc\.so|libm\.so|'

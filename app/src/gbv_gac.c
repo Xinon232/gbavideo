@@ -187,3 +187,60 @@ void gbv_gac_decode16(const uint8_t *src, unsigned bytes, unsigned n, int16_t *o
   struct out16 o = {out};
   decode(src, bytes, n, emit16, &o);
 }
+
+/* ---- 5.0: GAC song files (gbamp3's .gac): 1024-byte blocks, mono as their mid ----
+ * A block (GAC_FORMAT.md in gbamp3): u16 frames, u8 mid order | side order
+ * << 4, u8 bit 0 side silent, u8 mid / side initial step index, the mid then
+ * side reflection codes (+ a zero byte to an even offset), the mid then side
+ * history, then units of two mid subblocks and (stereo, side not silent)
+ * one side subblock. The side is read past (L = M + S, R = M - S: the mid
+ * is the mono sound). */
+void gbv_gacblk_begin(struct gbv_gacblk *g, const uint8_t *b, unsigned channels, unsigned frames, unsigned skip) {
+  unsigned om = b[2] & 15, os = b[2] >> 4;
+  if (om > 8) om = 8;
+  if (os > 8) os = 8;
+  g->side = channels == 2 && !(b[3] & 1);
+  if (!g->side) os = 0;
+  unsigned refl = 6, pos = 6 + ((om + os + 1) & ~1u);
+  step_up(b + refl, om, g->c);
+  g->order = om;
+  for (unsigned k = 0; k < 8; k++)
+    g->x[7 - k] = k < om ? (int16_t)(b[pos + 2 * k] | b[pos + 2 * k + 1] << 8) : 0;
+  pos += 2 * (om + os);
+  g->idx_m = b[4] < 1 ? 1u : b[4] > 63 ? 63u : b[4];
+  g->idx_s = b[5] < 1 ? 1u : b[5] > 63 ? 63u : b[5];
+  g->p = (const uint16_t *)(b + pos);
+  g->end = (const uint16_t *)(b + 1024);
+  g->acc = 0;
+  g->cnt = 0;
+  g->left = frames;
+  g->skip = skip < frames ? skip : frames;
+}
+
+/* Up to `units` units (64 frames each) as 9-bit output; returns the samples
+ * written to a / b (frames skipped after a seek are decoded, not written). */
+CODE unsigned gbv_gacblk_units(struct gbv_gacblk *g, unsigned units, int8_t *a, int8_t *b, int gain, int32_t *err) {
+  struct rd r = {g->acc, g->cnt, g->p, g->end, g->idx_m};
+  int32_t q[32], *x = g->x;
+  struct out9 o = {a, b, gain, *err};
+  unsigned out = 0;
+  for (unsigned u = 0; u < units && g->left; u++) {
+    residuals(&r, q); synth(x + 8, g->c, q, g->order);
+    residuals(&r, q); synth(x + 40, g->c, q, g->order);
+    if (g->side) {                                /* (the side: read past) */
+      unsigned im = r.idx;
+      r.idx = g->idx_s;
+      residuals(&r, q);
+      g->idx_s = r.idx;
+      r.idx = im;
+    }
+    unsigned n = g->left < 64 ? g->left : 64, i = 0;
+    g->left -= n;
+    if (g->skip) { i = g->skip < n ? g->skip : n; g->skip -= i; }
+    if (n > i) { emit9(x + 8 + i, n - i, &o); out += n - i; }
+    for (unsigned k = 0; k < 8; k++) x[k] = x[64 + k];
+  }
+  g->acc = r.acc; g->cnt = r.cnt; g->p = r.p; g->idx_m = r.idx;
+  *err = o.err;
+  return out;
+}

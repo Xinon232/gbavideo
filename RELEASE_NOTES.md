@@ -1,3 +1,50 @@
+# gbavideo 5.0
+
+Videos, settings and bookmarks of 4.x are kept; the converter stays 4.2.
+
+## Songs: MP3 and GAC
+
+- **gbavideo plays `.mp3` files and gbamp3's `.gac` files** from the same
+  folders as the videos (the list shows them with the videos, without
+  their extension). The sound is always mono.
+- MP3 (MPEG-1 / 2 / 2.5 Layer III, up to 320 kbps, constant or variable
+  bitrate) is decoded with gbamp3's Helix MP3 decoder in its mono mode and
+  resampled to 32768 Hz with gbamp3's resampler; GAC files (gbamp3's GAC
+  v4, 32768 or 44151 Hz) with gbamp3's GAC decoder, as in gbamp3. The 9-bit
+  noise-shaped sound of the videos is used for both.
+- The song's screen: title, artist and album from its tags (gbamp3's
+  metadata reader: ID3v1 / ID3v2, GAC metadata; else the file name), a
+  progress bar with time and length, the format.
+- **All of gbavideo's options work for songs**: pause, seeking by the seek
+  step (GAC exact through its seek table; MP3 by its size or its Xing
+  table), Volume Boost, bookmarks (START, *Back to list (save)*, *Play from
+  save*), the SELECT menu (Angle, Subtitles, Seeking; *Screen* is only for
+  videos), the four angles (the D-pad turns with them), the lock (screen
+  off: sound only) and sleep, `.srt` subtitles beside the song or imported
+  (lyrics), and the default settings for new files.
+- Measured in the emulator (SuperCard model): a 320 kbps / 44.1 kHz MP3
+  needs 86 % of the GBA's time while it plays (48 kHz white noise at 320
+  kbps, the hardest case: 89 %), a 44 kHz GAC 49 %; no gap in the sound
+  for 320 kbps CBR, VBR, 22 kHz mono MP3s and 32 / 44 kHz GAC files, also
+  while seeking and through the menu. A video played after a song plays as
+  before (every picture on time).
+- Memory: the MP3 decoder's fast code shares the IWRAM place of the video
+  decoder (each is loaded when needed); its working memory, the file buffer
+  and its Huffman table use the video's read buffer, which a song does not
+  need.
+
+## Other changes
+
+- *Seeking* and the seek step are marked "(all files)" (were "(all
+  videos)"); the empty list says "Nothing here" and names the three file
+  types.
+- About has a seventh page, *Songs*, with the Helix decoder's notice; the
+  licence has gbamp3's additional permission for linking with the Helix MP3
+  decoder (RealNetworks Public Source License 1.0; `NOTICES.md`,
+  `app/vendor/libhelix`).
+- The emulator runner can profile the code (`PROF=file`: cycles per
+  16-byte block of code) and prints the song counters.
+
 # gbavideo 4.1
 
 Videos, settings and bookmarks of 4.0 are kept; the converter stays 4.2.

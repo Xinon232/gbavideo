@@ -21,6 +21,20 @@ SECTIONS {
   __iwram_end = .;
  } > IWRAM AT> ROM
  __iwram_load = LOADADDR(.iwram);
+ /* 5.0: one IWRAM place for the video's decoders (and the subtitle parser)
+  * or the MP3 decoder (overlay.c copies one of them in; build.py renames
+  * their .iwram sections). */
+ OVERLAY : NOCROSSREFS {
+  .ov_video { *(.ov_video .ov_video.*) . = ALIGN(4); }
+  .ov_mp3 { *(.ov_mp3 .ov_mp3.*) . = ALIGN(4); }
+ } > IWRAM AT> ROM
+ __overlay_start = ADDR(.ov_video);
+ /* the ADPCM decoder's tables (built at a video's start) after .ov_video */
+ .ov_video_bss __overlay_start + SIZEOF(.ov_video) (NOLOAD) : {
+  *(.iwram_bss.gbvaudio) . = ALIGN(4); __ov_video_bss_end = .;
+ }
+ __overlay_end = MAX(__overlay_start + SIZEOF(.ov_mp3), __ov_video_bss_end);
+ . = __overlay_end;
  .iwram_bss (NOLOAD) : {
   __iwram_bss_start = .; *(.iwram_bss .iwram_bss.*) . = ALIGN(4); __iwram_bss_end = .;
  } > IWRAM
@@ -32,6 +46,7 @@ SECTIONS {
   __bss_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) . = ALIGN(4); __bss_end = .;
  } > EWRAM
  __rom_end = LOADADDR(.data) + SIZEOF(.data);
+ ASSERT(SIZEOF(.ov_video) > 0 && SIZEOF(.ov_mp3) > 0, "Empty IWRAM overlay")
  /DISCARD/ : { *(.ARM.exidx* .ARM.extab* .eh_frame* .comment .note*) }
  /* Stacks: system 0x03007e00 down, IRQ 0x03007fa0 down (0x1a0 bytes). */
  ASSERT(__iwram_bss_end <= 0x03007000, "IWRAM: less than 3.5 KiB left for the stack")

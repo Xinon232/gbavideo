@@ -36,6 +36,12 @@ static uint32_t max_dur;
 static char spath[LINK_PATH_MAX];
 static int imported, indexed;
 static struct video_rec *vrec;
+/* 5.0: songs use the copy of srt.c that runs from ROM (srt_rom.o): the MP3
+ * decoder holds the IWRAM place of srt.c's own code then (iwov.h). */
+int subs_rom;
+int srt_build_rom(const struct srt_src *s, void *scratch, unsigned scratch_size, unsigned max_cues, struct srt_info *info);
+unsigned srt_text_rom(const struct srt_src *s, unsigned enc, uint32_t off, char *out, unsigned max);
+unsigned srt_active_rom(srt_at_fn at, unsigned n, uint32_t max_dur, int32_t t, uint16_t *out, unsigned max, uint32_t *next);
 static const struct gbv_header *vh;
 static int visible = 1;
 
@@ -77,7 +83,7 @@ static void build_index(void) {
   if (!file_open()) { status = SUBS_ERROR; s->sub_status = status; return; }
   struct srt_info info;
   uint32_t t = cycles();
-  if (srt_build(&src, ring, RING_SIZE + GBV_MAX_PACKET, SUBS_MAX_CUES, &info)) {
+  if ((subs_rom ? srt_build_rom : srt_build)(&src, ring, RING_SIZE + GBV_MAX_PACKET, SUBS_MAX_CUES, &info)) {
     status = SUBS_ERROR;
   } else {
     const struct srt_cue *c = (const struct srt_cue *)(const void *)ring;
@@ -123,6 +129,7 @@ void subs_open(const char *video_path, struct video_rec *rec, const struct gbv_h
     /* the .srt with the video's name beside it */
     unsigned n = strlen(video_path);
     if (ends_with_ci(video_path, ".gbvideo")) n -= 8;
+    else if (ends_with_ci(video_path, ".mp3") || ends_with_ci(video_path, ".gac")) n -= 4;   /* 5.0: songs */
     spath[0] = 0;
     if (n + 5 <= sizeof spath) {
       memcpy(spath, video_path, n);
@@ -252,7 +259,7 @@ static void prep_start(int32_t t, int ahead) {
    * 10 ms many files leave between cues would else be a change of its own
    * (the next cue comes that much early) */
   for (unsigned k = 0; k < (ahead ? 4u : 1u); k++) {
-    nxt.n = (uint8_t)srt_active(cue_at, ncues, max_dur, at, nxt.cues, 4, &until);
+    nxt.n = (uint8_t)(subs_rom ? srt_active_rom : srt_active)(cue_at, ncues, max_dur, at, nxt.cues, 4, &until);
     if (nxt.n || until == SRT_NO_CHANGE || (int32_t)until - at >= 3) break;
     at = (int32_t)until;
   }
@@ -666,7 +673,7 @@ static int step(uint32_t budget, int force) {
     if (progress < nxt.n) {
       cue_at_text[progress] = tlen;
       if ((unsigned)tlen + 2u < TEXT_MAX) {
-        unsigned n = srt_text(&src, enc, srt_offset(cue_at(nxt.cues[progress])), text + tlen, TEXT_MAX - tlen - 1);
+        unsigned n = (subs_rom ? srt_text_rom : srt_text)(&src, enc, srt_offset(cue_at(nxt.cues[progress])), text + tlen, TEXT_MAX - tlen - 1);
         tlen = (uint16_t)(tlen + n);
         text[tlen++] = '\n';
       }
