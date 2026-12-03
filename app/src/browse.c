@@ -53,7 +53,8 @@ unsigned browse_scan(const char *path, unsigned kind) {
   while (count < BROWSE_MAX && f_readdir(&dir, &fno) == FR_OK && fno.fname[0]) {
     if ((fno.fattrib & AM_HID) || fno.fname[0] == '.' || same_ci(fno.fname, "GBAVIDEO.SYS")) continue;
     int d = (fno.fattrib & AM_DIR) != 0;
-    if (!d && !ends_with(fno.fname, kind == BROWSE_SRT ? ".srt" : ".gbvideo")) continue;
+    if (!d && (kind == BROWSE_SRT ? !ends_with(fno.fname, ".srt")
+                : !ends_with(fno.fname, ".gbvideo") && !ends_with(fno.fname, ".mp3") && !ends_with(fno.fname, ".gac"))) continue;   /* 5.0: songs */
     unsigned n = strlen(fno.fname) + 1;
     if (used + n > POOL_SIZE) break;
     memcpy(POOL + used, fno.fname, n);

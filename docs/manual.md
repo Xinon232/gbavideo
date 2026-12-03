@@ -1,13 +1,14 @@
-# gbavideo 4.1
+# gbavideo 5.0
 
 ## Instruction manual
 
 gbavideo plays videos on the Game Boy Advance, streamed from the SD card of
 a SuperCard SD, EZ-Flash Omega or EverDrive GBA. You convert your videos on
 a PC (Windows or Linux) into `.gbvideo` files with the GBA Video Converter,
-copy them to the card, and play them with pictures at up to 24 frames per
-second and mono sound. Bookmarks, `.srt` subtitles, four screen angles, a
-lock and sleep are built in.
+copy them to the card, and play them with pictures at up to 30 frames per
+second and mono sound. It also plays **songs**: `.mp3` files and gbamp3's
+`.gac` files, in mono, with the same keys and settings. Bookmarks, `.srt`
+subtitles, four screen angles, a lock and sleep are built in.
 
 ## Quickstart
 
@@ -20,7 +21,8 @@ For everyone who wants to start watching right away, here are the basics:
    peak rate*).
 2. **Copy** the `.gbvideo` files into a folder `gbavideo` at the root of the
    SD card (a `.srt` file with the same name next to a video gives it
-   subtitles), and `gbavideo.gba` anywhere on the card.
+   subtitles), and `gbavideo.gba` anywhere on the card. `.mp3` and `.gac`
+   songs can go in the same folder; they play as they are.
 3. **Start** `gbavideo.gba` from your flashcart. Up / Down choose a video,
    A plays it.
 4. **While it plays**: A pause / play, Left / Right seek, START saves a
@@ -39,7 +41,7 @@ screen, the settings, subtitles and the converter.
   the cart's menu (on an EZ-Flash Omega start it from the SD card, not from
   NOR).
 - **Videos**: make a folder `gbavideo` at the root of the card and put the
-  `.gbvideo` files in it. Folders inside it are shown as folders (a series
+  `.gbvideo` files in it (and songs: `.mp3`, `.gac`, see *Songs*). Folders inside it are shown as folders (a series
   in its own folder, for example). Up to 2048 entries per folder are listed.
 - **Subtitles**: a `.srt` file with the video's name beside the video
   (`Film.srt` for `Film.gbvideo`; upper or lower case does not matter) is
@@ -70,7 +72,8 @@ buffers (no tearing, more time for the picture).
 ## The file list
 
 The list shows the folders of `/gbavideo` first (with a folder icon), then
-the videos, both in alphabetical order; `.gbvideo` is left out of the names.
+the videos and songs, both in alphabetical order; `.gbvideo`, `.mp3` and
+`.gac` are left out of the names.
 A long name scrolls in the selected row. A video with a bookmark shows the
 bookmark's time in grey at the right. Greek and Cyrillic names are shown.
 
@@ -165,6 +168,53 @@ screens-playing.png 11 Unlocked: back at the next keyframe
 screens-playing.png 14 Locked, screen on
 ```
 
+## Songs (MP3 and GAC)
+
+gbavideo 5.0 plays `.mp3` files and the `.gac` files of gbamp3's converter
+(GAC version 4) from the same folders as the videos; they are listed with
+them. The sound is always **mono** (a stereo song's two channels are
+mixed), as for videos.
+
+- **MP3**: MPEG-1, 2 and 2.5 Layer III, 8 to 48 kHz, constant or variable
+  bitrate up to 320 kbps, with or without ID3 tags. It is decoded with
+  gbamp3's Helix MP3 decoder in its mono mode and played at 32768 Hz (the
+  highest frequencies of a 44.1 or 48 kHz song are left out, as in gbamp3).
+- **GAC**: gbamp3's converted songs, at 32768 or 44151 Hz, played as
+  converted (lossless to the GAC file). A GAC file of an older gbamp3
+  version is refused ("convert it again with gbamp3").
+- **The screen**: the song's title, artist and album (from its tags; the
+  file name when it has none), a progress bar with the time and the
+  length, and the format. White, as the menus.
+
+```screens
+screens-songs.png 0 A video and songs in the list
+screens-songs.png 1 A song playing
+screens-songs.png 2 Paused, with a line of subtitles
+screens-songs.png 3 90° right
+screens-songs.png 4 The SELECT menu of a song
+```
+
+Everything else is as for a video:
+
+- **Keys**: A pause / play (at the end: back to the list), Left / Right seek
+  by the seek step (hold: repeats; the song goes on when you let go), Up /
+  Down Volume Boost, START bookmark, SELECT menu, L+R lock (Screen off: the
+  screen goes black, the song plays on), hold START 1 s to unlock. Locked
+  while paused or at the end, the GBA sleeps.
+- **Bookmarks** are saved per song (the time); the list shows them, and
+  *Play from save* starts exactly there.
+- **Seeking**: a GAC song jumps exactly to the time; an MP3 to about the
+  time (by its size, or by its table of contents when it has one: most
+  variable-bitrate MP3s). A seek step of 30 minutes jumps at once.
+- **The SELECT menu**: *Continue*, *Back to list (save / without saving)*,
+  *Angle*, *Subtitles* and *Seeking* as for videos (*Screen* is only for
+  videos). Angle turns the song's screen and the D-pad.
+- **Subtitles** (lyrics, for example): a `.srt` with the song's name beside
+  it (`Song.srt` for `Song.mp3`), or any `.srt` on the card through *Import
+  Subtitles*, with the same timing, size, position and style settings.
+- **Settings** (Lock, Volume Boost, default settings for new files) apply
+  to songs too.
+
 ## The SELECT menu
 
 SELECT during playback pauses the video and opens the menu (its title is the
@@ -195,10 +245,10 @@ video's name). Up / Down choose, A opens a row, B or SELECT closes the menu
   every mode. Saved for the video. With Zoom, Stretch or Fill the subtitles
   lie over the picture.
 - **Subtitles** (this video): On / Off, opens the Subtitles page (below).
-- **Seeking** (all videos): the seek step, *1 s*, *10 s*, *1 min*, *5 min*,
+- **Seeking** (all files): the seek step, *1 s*, *10 s*, *1 min*, *5 min*,
   *10 min* or *30 min*.
 
-Rows marked "(all videos)" change a setting that every video uses; the
+Rows marked "(all files)" change a setting that every video and song uses; the
 others belong to this video and are saved for it. A video played for the
 first time starts with the default settings (Settings > Change default
 settings). A choice list marks the current value with a
@@ -208,7 +258,7 @@ tick; A chooses, B leaves it unchanged.
 screens-playing.png 4 The SELECT menu
 screens-playing.png 5 Angle
 screens-playing.png 20 Screen (this video)
-screens-playing.png 6 Seek step (all videos)
+screens-playing.png 6 Seek step (all files)
 screens-playing.png 8 90° right, paused
 screens-playing.png 12 90° left
 screens-playing.png 13 Upside down
@@ -494,11 +544,11 @@ welcome.
 
 ## About / licence
 
-gbavideo 4.1
+gbavideo 5.0
 
 © 2026 Halim Jarrar · halimj.itch.io · gba@halim-jarrar.de
 
-License: GPL-3.0-or-later. gbavideo is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+License: GPL-3.0-or-later, with an additional permission for linking with the Helix MP3 decoder (in NOTICES.md). gbavideo is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 
 No warranty. gbavideo is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
@@ -517,6 +567,10 @@ krikzz — MIT. The EverDrive GBA SD code (edio-gba), ported in gbaSD.
 gbaSD by Halim Jarrar — GPL-3.0-or-later. Cart detection, the EZ-Flash Omega driver (written after the EZ-Flash Omega kernels, Apache 2.0) and the EverDrive driver (github.com/Xinon232/gbaSD).
 
 FatFs by ChaN — BSD-style licence. The FAT32 / exFAT file system.
+
+Helix MP3 decoder — RealNetworks Public Source License 1.0. Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved. By Jon Recker and Ken Cooke; gbamp3's modified copy (through arduino-libhelix by Phil Schatzmann). It plays the MP3 songs.
+
+gbamp3 by Halim Jarrar — GPL-3.0-or-later. The song player's file reading, metadata reader, GAC decoder and resampler (github.com/Xinon232/gbamp3).
 
 Fonts: UNSCII by Viznut (GPL; with public-domain Fixedsys Excelsior glyphs); GNU Unifont by Roman Czyborra, Paul Hardy and contributors (GPL-2.0-or-later with the GNU font embedding exception); the 5x7 font from gbamp3 by Halim Jarrar (GPL-3.0-or-later).
 

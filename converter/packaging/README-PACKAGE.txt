@@ -13,6 +13,12 @@ the whole archive and keep its files together.
   Linux:   run ./gbvideo-converter (x86-64, glibc 2.35 or newer, a desktop).
            If it does not start, the Qt X11 libraries may be missing:
            sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1
+  macOS:   open gbvideo-converter.app (macos-arm64: Apple Silicon, M1 and
+           newer; macos-x64: Intel Macs; macOS 12 or newer). It is not
+           signed by Apple: the first time, right-click (Control-click) it >
+           Open > Open, or System Settings > Privacy & Security > "Open
+           Anyway". If macOS says it "is damaged", run once in Terminal:
+           xattr -dr com.apple.quarantine gbvideo-converter.app
 
 Using it
   1. "Add videos..." (or drop files on the window).
@@ -25,8 +31,9 @@ Using it
      folder you chose). Copy them to /gbavideo on the SD card. A .srt with
      the video's name is copied too: the GBA shows it as subtitles.
 
-The command line converter is included: gbvconv (gbvconv.exe), with the
-options of gbvconv.py (gbvconv --help).
+The command line converter is included: gbvconv (gbvconv.exe; on macOS
+gbvideo-converter.app/Contents/MacOS/gbvconv), with the options of
+gbvconv.py (gbvconv --help).
 
 Licence: GPL-3.0-or-later (LICENSE.txt), (c) Halim Jarrar 2026, no warranty.
 Credits and the licences of the bundled parts: NOTICES.md and LICENSES/

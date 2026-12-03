@@ -1,8 +1,22 @@
 # Credits and licences
 
 gbavideo is by **Halim Jarrar** (gba@halim-jarrar.de, halimj.itch.io),
-**GPL-3.0-or-later** (see `LICENSE`). Files written for this project start
-with "Halim Jarrar, 2026. GPL-3.0-or-later."
+**GPL-3.0-or-later** (see `LICENSE`), with the additional permission below.
+Files written for this project start with "Halim Jarrar, 2026.
+GPL-3.0-or-later."
+
+Additional permission under GNU GPL version 3 section 7 (5.0):
+
+If you modify this Program, or any covered work, by linking or combining it
+with the Helix MP3 decoder (or a modified version of that library),
+containing parts covered by the terms of the RealNetworks Public Source
+License 1.0, the licensor of this Program grants you additional permission
+to convey the resulting work. Corresponding Source for a non-source form of
+such a combination shall include the source code for the parts of the Helix
+MP3 decoder used as well as that of the covered work.
+
+Halim Jarrar grants the same additional permission for his files in
+`gbasd/`.
 
 ## Code from other projects
 
@@ -48,7 +62,20 @@ with "Halim Jarrar, 2026. GPL-3.0-or-later."
   written for gbavideo) and `app/src/gbv_gac.c` its subblock decoder,
   adapted to one block per packet (`converter/gacv.py`); the 9-bit noise
   shaping on DirectSound A + B follows gbamp3's output.
-  No Helix MP3 code is used.
+  5.0 (songs): `app/src/songfile.c` follows gbamp3's `storage.c`;
+  `song_meta.c` is gbamp3's `meta.c` (metadata reader), `gac4.c` / `.h`
+  the header, metadata and seek-table checks of gbamp3's `gac4.c`,
+  `mp3_header.c` / `.h`, `mp3_copy.c` and `systime.h` gbamp3's files, and
+  `song_rs.c` gbamp3's resampler; `gbv_gac.c`'s block decoder for songs
+  (`gbv_gacblk_*`) follows gbamp3's GAC v4 block decoder.
+- **Helix MP3 decoder — RealNetworks Public Source License 1.0** (5.0).
+  **Helix DNA Client technology included. Copyright (c) RealNetworks, Inc.,
+  1995-2002. All rights reserved.** Jon Recker / Ken Cooke (Helix MP3
+  decoder), RealNetworks (original Helix technology), Phil Schatzmann
+  (arduino-libhelix, inherited integration). gbamp3's modified copy is in
+  `app/vendor/libhelix` with its licence texts (`RPSL.txt`, `LICENSE.txt`,
+  `RCSL.txt`) and the list of changes (`MODIFICATIONS.md`, also gbamp3's);
+  it plays the `.mp3` files.
 - **SuperFW font renderer, UTF-8 helpers and font data** by David Guillen
   Fandos, **GPL-3.0-or-later** (`app/vendor/superfw_font`, copied unchanged
   from gbamp3, which took it from GBAVocab; see its `NOTICE.txt`). The

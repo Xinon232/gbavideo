@@ -45,6 +45,7 @@ ROOT = CONV.parent
 PKG = CONV / 'packaging'
 sys.path.insert(0, str(CONV))
 WIN = sys.platform == 'win32'
+MAC = sys.platform == 'darwin'          # a .app bundle (both programs inside), zipped with ditto
 EXE = '.exe' if WIN else ''
 
 
@@ -64,6 +65,8 @@ def target():
         return f'windows-{"x64" if arch in ("x64", "x86_64") else arch}'
     if sys.platform.startswith('linux'):
         return f'linux-{arch}'
+    if MAC:
+        return f'macos-{"x64" if arch in ("x64", "x86_64") else arch}'
     return f'{sys.platform}-{arch}'
 
 
@@ -108,15 +111,25 @@ gexe = EXE(gpyz, gui.scripts, [], exclude_binaries=True, name='gbvideo-converter
 cexe = EXE(cpyz, cli.scripts, [], exclude_binaries=True, name='gbvconv', console=True, upx=False, strip=False)
 coll = COLLECT(gexe, gui.binaries, gui.datas, cexe, cli.binaries, cli.datas, upx=False, strip=False,
                name='gbvideo-converter')
+{bundle}'''
+BUNDLE = '''app = BUNDLE(coll, name='gbvideo-converter.app', bundle_identifier='io.itch.halimj.gbvideo-converter',
+             info_plist={{'NSHighResolutionCapable': True, 'CFBundleShortVersionString': {version!r}}})
 '''
 
 
 def build_program(work, dist, ffmpeg):
     spec = work / 'gbvideo-converter.spec'
-    spec.write_text(SPEC.format(conv=str(CONV).replace('\\', '/'), ffmpeg=str(ffmpeg).replace('\\', '/')),
+    bundle = BUNDLE.format(version=version()) if MAC else ''
+    spec.write_text(SPEC.format(conv=str(CONV).replace('\\', '/'), ffmpeg=str(ffmpeg).replace('\\', '/'), bundle=bundle),
                     encoding='utf-8')
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WARN',
                     '--distpath', str(dist), '--workpath', str(work / 'pyi'), str(spec)], check=True)
+    if MAC:
+        out = dist / 'gbvideo-converter.app'
+        shutil.rmtree(dist / 'gbvideo-converter', ignore_errors=True)    # (the folder the bundle was made from)
+        if not (out / 'Contents' / 'Frameworks' / 'ffmpeg' / 'ffmpeg').exists():
+            sys.exit('ffmpeg is missing from the app')
+        return out
     out = dist / 'gbvideo-converter'
     ff = out / '_internal' / 'ffmpeg' / ('ffmpeg' + EXE)
     src_ff = out / '_internal' / 'ffmpeg' / ffmpeg.name
@@ -244,7 +257,13 @@ def write_sums(pkg):
 
 
 def make_archive(pkg, dist):
-    if WIN:
+    if MAC:
+        # ditto keeps the app's symbolic links, permissions and (ad-hoc) code signature
+        out = dist / f'{pkg.name}.zip'
+        if out.exists():
+            out.unlink()
+        subprocess.run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', str(pkg), str(out)], check=True)
+    elif WIN:
         out = dist / f'{pkg.name}.zip'
         with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for p in sorted(pkg.rglob('*')):
@@ -259,8 +278,12 @@ def make_archive(pkg, dist):
 
 def smoke(pkg, work):
     """Runs the built program; returns the report (raises on a failure)."""
-    gui, cli = pkg / ('gbvideo-converter' + EXE), pkg / ('gbvconv' + EXE)
-    ff = pkg / '_internal' / 'ffmpeg' / ('ffmpeg' + EXE)
+    if MAC:
+        c = pkg / 'gbvideo-converter.app' / 'Contents'
+        gui, cli, ff = c / 'MacOS' / 'gbvideo-converter', c / 'MacOS' / 'gbvconv', c / 'Frameworks' / 'ffmpeg' / 'ffmpeg'
+    else:
+        gui, cli = pkg / ('gbvideo-converter' + EXE), pkg / ('gbvconv' + EXE)
+        ff = pkg / '_internal' / 'ffmpeg' / ('ffmpeg' + EXE)
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     env.pop('GBV_FFMPEG', None)
     env['PATH'] = os.pathsep.join(p for p in env.get('PATH', '').split(os.pathsep) if not (Path(p) / ('ffmpeg' + EXE)).exists())
@@ -308,6 +331,19 @@ def smoke(pkg, work):
         print(f'  window on X11 (xvfb): exit {r.returncode}, same file {ok}', flush=True)
         if not ok:
             raise RuntimeError(f'window on X11 failed: {r.stdout[-1500:]} {r.stderr[-1500:]}')
+    if MAC:
+        # the window with macOS's own Qt platform (cocoa), not offscreen
+        env_m = {k: v for k, v in env.items() if k != 'QT_QPA_PLATFORM'}
+        out3 = work / 'smoke-cocoa.gbvideo'
+        t = time.time()
+        r = subprocess.run([str(gui), '--smoke-test', str(clip), str(out3), '3'], capture_output=True, text=True,
+                           timeout=900, env=env_m)
+        ok = r.returncode == 0 and out3.exists() and out3.read_bytes() == out1.read_bytes()
+        rep['steps'].append(dict(name='window on macOS (cocoa)', exit=r.returncode, seconds=round(time.time() - t, 1),
+                                 out=r.stdout[-600:]))
+        print(f'  window on macOS (cocoa): exit {r.returncode}, same file {ok}', flush=True)
+        if not ok:
+            raise RuntimeError(f'window on macOS failed: {r.stdout[-1500:]} {r.stderr[-1500:]}')
     step('info', [cli, '--info', out1, out2])
     same = out1.read_bytes() == out2.read_bytes()
     rep['window_equals_command_line'] = same
@@ -332,12 +368,16 @@ def main():
     ffmpeg, ff_info = find_ffmpeg(a.ffmpeg, dist)
     name = f'gbvideo-converter-{version()}-{target()}' + ('' if ff_info else '-custom-ffmpeg')
     pkg = dist / name
-    for old in (pkg, dist / 'gbvideo-converter'):
+    for old in (pkg, dist / 'gbvideo-converter', dist / 'gbvideo-converter.app'):
         if old.exists():
             shutil.rmtree(old)
     print(f'building {name} (ffmpeg: {ffmpeg})', flush=True)
     built = build_program(work, dist, ffmpeg)
-    built.rename(pkg)
+    if MAC:                                  # the folder: the app, with the licences and README beside it
+        pkg.mkdir()
+        built.rename(pkg / built.name)
+    else:
+        built.rename(pkg)
     versions = collect_licences(pkg, ffmpeg, ff_info)
     write_info(pkg, versions, ffmpeg, ff_info)
     if a.smoke:

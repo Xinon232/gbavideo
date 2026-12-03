@@ -42,6 +42,7 @@ enum { SUBS_NO_FILE, SUBS_OK, SUBS_EMPTY, SUBS_ERROR };
  * ring). */
 void subs_open(const char *video_path, struct video_rec *rec, const struct gbv_header *h);
 void subs_close(void);
+extern int subs_rom;   /* 5.0: 1 while a song plays (srt from ROM) */
 /* The file in use ("" when none), whether it was imported. */
 const char *subs_path(void);
 int subs_imported(void);

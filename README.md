@@ -1,13 +1,16 @@
-# gbavideo 2.0
+# gbavideo 5.0
 
-A video player for the Game Boy Advance. It plays videos streamed from the
+A video and music player for the Game Boy Advance. It plays videos streamed from the
 SD card of a **SuperCard SD**, **EZ-Flash Omega** (also the Definitive
 Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
 (15 or 20 if you like) with mono sound, from cards with FAT32 or exFAT up to
 2 TiB, files larger than 4 GiB included. The videos are converted on a PC
 (Windows or Linux) with the **GBA Video Converter**, which comes with it.
+It also plays **songs**: `.mp3` files and gbamp3's `.gac` files, in mono,
+with the same keys, menu and settings (5.0).
 
-- A file list of the `/gbavideo` folder with sub-folders; bookmarks
+- A file list of the `/gbavideo` folder with sub-folders (videos and
+  songs); bookmarks
   (START), resumed with *Play from save*.
 - Seeking by 1 s to 30 min, pause, Volume Boost, a lock with the screen off
   (sound only) or on, sleep.
@@ -49,7 +52,8 @@ The instruction manual with every screen and key is
    `.srt` with the video's name is copied along).
 2. Make a folder `gbavideo` at the root of the SD card and copy the
    `.gbvideo` (and `.srt`) files into it.
-3. Start `gbavideo.gba`, choose a video, press **A**.
+3. Start `gbavideo.gba`, choose a video, press **A**. Songs (`.mp3`,
+   `.gac`) can be copied into the same folder as they are.
 
 | Key | File list | Playback |
 |---|---|---|
@@ -102,7 +106,7 @@ The converter packages (with FFmpeg built from source):
 
 | Path | What |
 |---|---|
-| `app/` | The GBA app (plain C, devkitARM, no libgba): player, file list, menus, subtitles, save file |
+| `app/` | The GBA app (plain C, devkitARM, no libgba): player, song player (`song*.c`), file list, menus, subtitles, save file; `app/vendor/libhelix`: the Helix MP3 decoder (RPSL) |
 | `converter/` | The converter: `gbvconv.py` (encoder, command line), `gbvideo_converter/` (window), `build.py` and `packaging/` (Windows and Linux packages, FFmpeg build) |
 | `host/gbvdec.c` | A `.gbvideo` decoder for the PC (frames and sound) |
 | `docs/` | The `.gbvideo` format ([`gbvideo-format.md`](docs/gbvideo-format.md)), the converter, the manual's source and screenshots |
@@ -110,9 +114,13 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 2.0, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE)),
+gbavideo 5.0, © 2026 Halim Jarrar, GPL-3.0-or-later ([`LICENSE`](LICENSE))
+with an additional permission for linking with the Helix MP3 decoder,
 without any warranty. The video codec is Ausar's GBA Video Player
-(GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); all
-credits and licences are in [`NOTICES.md`](NOTICES.md).
+(GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); the
+MP3 decoder is gbamp3's copy of the Helix MP3 decoder (RealNetworks Public
+Source License 1.0; Helix DNA Client technology included, Copyright (c)
+RealNetworks, Inc., 1995-2002, all rights reserved). All credits and
+licences are in [`NOTICES.md`](NOTICES.md).
 
 halimj.itch.io · gba@halim-jarrar.de

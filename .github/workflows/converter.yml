@@ -1,7 +1,7 @@
 # Halim Jarrar, 2026. GPL-3.0-or-later.
 name: Converter packages
 # Builds the GBA Video Converter (window + command line, ffmpeg bundled) for
-# Windows and Linux: first FFmpeg from source (an LGPL build of FFmpeg and
+# Windows, Linux and macOS (Apple Silicon and Intel: a .app): first FFmpeg from source (an LGPL build of FFmpeg and
 # dav1d at pinned commits, converter/packaging/ffmpeg/), then the package
 # with converter/build.py; tests the built program
 # (converter/build.py --smoke: a conversion from the command line and from
@@ -15,7 +15,7 @@ on:
   push:
     tags: ['v*', 'converter-v*']
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     name: ${{ matrix.target }}
@@ -29,6 +29,10 @@ jobs:
             runner: windows-2022
           - target: linux-x86_64
             runner: ubuntu-22.04
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x64
+            runner: macos-15-intel
     defaults:
       run:
         shell: bash
@@ -46,6 +50,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential nasm pkg-config libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
             libfontconfig1 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxcb-xinerama0 libxcb-util1 xvfb xauth
+      - name: FFmpeg build tools (Homebrew; meson and ninja come from pip)
+        if: runner.os == 'macOS'
+        run: |
+          brew install nasm pkgconf
+          echo 'MACOSX_DEPLOYMENT_TARGET=12.0' >> "$GITHUB_ENV"
       - name: FFmpeg build tools (MSYS2 UCRT64)
         if: runner.os == 'Windows'
         id: msys2
@@ -86,7 +95,17 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python tests/test_converter.py --package-archive dist
+      - name: macOS package to a draft release (the account's artifact storage is full; drafts are not published)
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "converter-${{ matrix.target }}-${{ github.run_id }}" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "Converter ${{ matrix.target }} (run ${{ github.run_id }})" \
+            --notes "Built by the Converter packages workflow from $GITHUB_SHA. Draft: not published." \
+            dist/*.zip dist/*.sha256 dist/ffmpeg-*-source.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: runner.os != 'macOS'
         with:
           name: gbvideo-converter-${{ matrix.target }}
           path: |

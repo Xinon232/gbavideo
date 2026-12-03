@@ -6,9 +6,10 @@
 #
 #   bash build-ffmpeg.sh FFMPEG_SOURCE DAV1D_SOURCE BUILD_DIR
 #
-# Native builds only: Linux x86-64 (gcc, nasm, meson, ninja, pkg-config) or
+# Native builds only: Linux x86-64 (gcc, nasm, meson, ninja, pkg-config),
 # Windows x64 in MSYS2 UCRT64 (mingw-w64-ucrt-x86_64-gcc, -nasm, -meson,
-# -ninja, -pkgconf, make). The program is BUILD_DIR/ffmpeg(.exe); the
+# -ninja, -pkgconf, make) or macOS, Apple Silicon or Intel (Xcode's clang;
+# nasm, meson, ninja, pkg-config from Homebrew). The program is BUILD_DIR/ffmpeg(.exe); the
 # configure line, tool versions and logs are in BUILD_DIR/logs/.
 # converter/packaging/ffmpeg/build_ffmpeg.py calls this; see BUILD-NOTES.txt.
 set -euo pipefail
@@ -28,6 +29,7 @@ extra=()
 exe=
 case "$(uname -s)" in
   Linux) extra+=(--enable-pthreads);;
+  Darwin) extra+=(--enable-pthreads);;   # links only macOS's own libSystem (no frameworks: autodetect is off)
   MINGW*|MSYS*)
     [[ "${MSYSTEM:-}" == UCRT64 ]] || { echo 'run this in MSYS2 UCRT64' >&2; exit 1; }
     # self-contained ffmpeg.exe: no libgcc / libwinpthread DLLs
@@ -66,6 +68,10 @@ if [[ -f ffmpeg.exe ]]; then
   objdump -p "$out/ffmpeg.exe" | grep 'DLL Name' > "$out/logs/dependencies.txt" || true
 else
   strip ffmpeg; cp ffmpeg "$out/ffmpeg"
-  ldd "$out/ffmpeg" > "$out/logs/dependencies.txt" || true
+  if [[ "$(uname -s)" == Darwin ]]; then
+    otool -L "$out/ffmpeg" | tail -n +2 > "$out/logs/dependencies.txt" || true
+  else
+    ldd "$out/ffmpeg" > "$out/logs/dependencies.txt" || true
+  fi
 fi
 echo "built $out/ffmpeg"

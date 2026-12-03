@@ -31,7 +31,7 @@ GBAFIX = Path(os.environ.get('DEVKITPRO', '/opt/devkitpro')) / 'tools' / 'bin' /
 COMMON = ['-mcpu=arm7tdmi', '-mthumb-interwork', '-mlong-calls', '-O2', '-g', '-std=gnu11', '-ffreestanding',
           '-ffunction-sections', '-fdata-sections', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
           '-fno-strict-aliasing', '-Wall', '-Wextra', '-Wno-unused-parameter',
-          f'-I{D / "src"}', f'-I{D / "vendor" / "superfw_font"}', f'-Wa,-I{D / "vendor" / "superfw_font"}',
+          f'-I{D / "src"}', f'-I{D / "vendor" / "libhelix" / "src" / "libhelix-mp3"}', f'-I{D / "vendor" / "superfw_font"}', f'-Wa,-I{D / "vendor" / "superfw_font"}',
           f'-I{G / "include"}', f'-I{G / "fatfs"}']
 # gbaSD placement (gbaSD's gbasd_config.h): the SuperCard command and read
 # code in IWRAM (fast), its sector writer and CRC16 in EWRAM (only the results
@@ -41,6 +41,46 @@ GBASD = ['-DGBASD_SC_FAST_FN=__attribute__((section(".iwram.sc"),noinline,noclon
          '-DGBASD_SC_CRC16_FN=__attribute__((section(".ewram.sc"),target("arm"),noinline))',
          '-DGBASD_SC_CMD_IN_IWRAM', '-DGBASD_SC_WRITE_IN_EWRAM']
 ARM = {'gbv_decoder', 'gbv_audio', 'gbv_gac', 'audio', 'copy', 'start'}   # whole file as ARM code (IWRAM)
+# 5.0: MP3 and GAC songs. gbamp3's Helix MP3 decoder (vendor/libhelix, with
+# gbamp3's changes: mono synthesis, reduced bands, ARM assembly) and its
+# flags; its IWRAM code shares one place with the video's (IWRAM overlays,
+# gbavideo.ld): .ov_video holds the picture, ADPCM and GAC decoders and the
+# subtitle parser (srt), .ov_mp3 the MP3 decoder's hot code and tables
+# (gbamp3's .ov_mp3). overlay.c loads one or the other.
+HX = D / 'vendor' / 'libhelix' / 'src' / 'libhelix-mp3'
+HX_FLAGS = ['-mcpu=arm7tdmi', '-marm', '-mthumb-interwork', '-mlong-calls', '-O3', '-g', '-std=c11', '-ffreestanding',
+            '-fno-builtin', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-fwrapv', '-fno-strict-aliasing',
+            '-ffunction-sections', '-fdata-sections', '-DGBA_FIXED_C', '-DUSE_MONO_ARM', '-DUSE_POLYPHASE_ARM',
+            '-DUSE_DCT32_ARM', f'-I{HX}', f'-I{HX.parent}', f'-I{D / "src"}']
+# gbamp3 build.py: Helix parts that run from ROM as Thumb, and those whose
+# whole code goes to the overlay (the others: only their .iwram sections).
+HX_THUMB = {'scalfact', 'bitstream', 'stproc', 'mp3dec', 'dequant', 'mono_hybrid', 'huffman'}   # 5.0: huffman too (IWRAM)
+HX_FAST = {'imdct', 'polyphase', 'polyphase_arm', 'polyphase_mono_arm', 'alias_arm', 'dct32_core_arm'}
+# gbamp3 LAYOUT.json: two more functions of ROM objects in the overlay
+HX_SECTIONS = {'dqchan': ['.text.xmp3_DequantChannel'], 'subband': ['.text.xmp3_Subband']}
+OV_VIDEO = {'gbv_decoder', 'gbv_audio', 'gbv_gac', 'gbv_gac_arm', 'srt'}
+# srt a second time from ROM (srt_rom.o, symbols *_rom): subtitles of songs,
+# while the MP3 decoder holds the overlay place
+SRT_ROM = ['-DSRT_ROM', '-Dsrt_build=srt_build_rom', '-Dsrt_text=srt_text_rom', '-Dsrt_active=srt_active_rom',
+           '-Dsrt_timing_line=srt_timing_line_rom']
+
+
+def sections(o):
+    out = run([P + 'objdump', '-h', o])
+    return [x[1] for x in (l.split() for l in out.splitlines()) if len(x) > 1 and x[0].isdigit()]
+
+
+def to_overlay(o, bank, whole_text=False, extra=()):
+    """gbamp3 tools/placement.py overlay(): .iwram.X -> .BANK.X (and, with
+    whole_text, .text.X -> .BANK.text.X; extra: those sections too)."""
+    args = []
+    for s in sections(o):
+        if s == '.iwram' or s.startswith('.iwram.'):
+            args += ['--rename-section', f'{s}=.{bank}{s[len(".iwram"):]}']
+        elif (whole_text and (s == '.text' or s.startswith('.text.'))) or s in extra:
+            args += ['--rename-section', f'{s}=.{bank}{s}']
+    if args:
+        run([P + 'objcopy', *args, o])
 
 
 def run(cmd, **kw):
@@ -70,9 +110,29 @@ def build(defines=(), out='gbavideo', quiet=False):
             f += GBASD
         if G / 'fatfs' in s.parents:
             f += ['-Wno-sign-compare', '-Wno-implicit-fallthrough']
+        if s.stem == 'song_meta':      # gbamp3's meta.c as it is (its compact style)
+            f += ['-Wno-misleading-indentation', '-Wno-array-parameter', '-Wno-maybe-uninitialized']
         if s.suffix in ('.s', '.S'):
             f += ['-x', 'assembler-with-cpp']
         run([P + 'gcc', *f, '-c', s, '-o', o])
+        objs.append(o)
+        if s.stem in OV_VIDEO:
+            to_overlay(o, 'ov_video')
+        if s.stem in ('mp3_copy', 'song_rs'):
+            to_overlay(o, 'ov_mp3')
+        if s.stem == 'srt':
+            o2 = B / 'srt_rom.o'
+            run([P + 'gcc', *f, *SRT_ROM, '-c', s, '-o', o2])
+            objs.append(o2)
+    for s in sorted(HX.glob('*.c')) + sorted(HX.glob('*.S')):
+        o = B / ('hx-' + s.stem + '.o')
+        f = list(HX_FLAGS) + [f'-D{d}' for d in defines]
+        if s.stem in HX_THUMB:
+            f = [x for x in f if x not in ('-marm', '-O3')] + ['-mthumb', '-Os', '-fno-jump-tables']
+        if s.stem == 'mp3dec':
+            f += ['-Dmemcpy=mp3_memcpy', '-Dmemmove=mp3_memmove']   # gbamp3 mp3_copy.c: word copies
+        run([P + 'gcc', *f, '-c', s, '-o', o])
+        to_overlay(o, 'ov_mp3', s.stem in HX_FAST, HX_SECTIONS.get(s.stem, ()))
         objs.append(o)
     elf = B / f'{out}.elf'
     rom = B / f'{out}.gba'

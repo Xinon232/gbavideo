@@ -51,6 +51,9 @@ static uint8_t next_tab[89 * 8] __attribute__((section(".iwram_bss.gbvaudio")));
 #endif
 static int tabs_ready;
 
+/* 5.0: the tables share IWRAM with the MP3 decoder (iwov.c): built again after a song. */
+void gbv_audio_tabs_lost(void) { tabs_ready = 0; }
+
 static void make_tabs(void) {
   for (int i = 0; i < 89; i++)
     for (int c = 0; c < 8; c++) {

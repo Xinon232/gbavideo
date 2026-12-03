@@ -28,14 +28,17 @@
 #include "hw.h"
 #include "input.h"
 #include "play.h"
+#include "iwov.h"
 #include "save.h"
+#include "song.h"
+#include "songfile.h"
 #include "stats.h"
 #include "stream.h"
 #include "subs.h"
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "4.1"
+#define VERSION "5.0"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -82,10 +85,10 @@ static void wait_ab(void) {
   }
 }
 
-/* The name without ".gbvideo". */
+/* The name without ".gbvideo" (5.0: ".mp3", ".gac"). */
 static void shown_name(char *o, const char *name, int dir) {
   unsigned n = strlen(name);
-  if (!dir && n > 8) n -= 8;
+  if (!dir) n -= sf_kind_of(name) ? (n > 4 ? 4 : 0) : (n > 8 ? 8 : 0);
   if (n > 255) n = 255;
   memcpy(o, name, n);
   o[n] = 0;
@@ -136,14 +139,14 @@ static void open_video(unsigned i) {
   *o++ = '/';
   fmt_s(o, name);
   strcpy(sel_name, name);
-  int r = play(path, title, rec, start);
+  int r = sf_kind_of(name) ? song_play(path, title, rec, start) : play(path, title, rec, start);
   if (r != PLAY_OK) {
     volatile struct gbv_stats *s = STATS;
     s->state = r == PLAY_CARD_ERROR ? ST_ERROR : ST_FILE_ERROR;
     s->error = (uint32_t)r;
     static char why[160];
     const char *w = r == PLAY_REFUSED ? (const char *)GBV_STATS_TEXT : r == PLAY_CANNOT_OPEN ? "It cannot be opened."
-                    : r == PLAY_BAD_FILE ? "It is not a .gbvideo file." : "SD card read error.";
+                    : r == PLAY_BAD_FILE ? (sf_kind_of(name) == SONG_GAC ? "It is not a GAC file." : sf_kind_of(name) ? "It is not an MP3 file." : "It is not a .gbvideo file.") : "SD card read error.";
     char *p = fmt_s(why, "Cannot play this file:\n");
     unsigned k = 0;
     for (; w[k] && k < 100; k++) *p++ = w[k];
@@ -228,14 +231,14 @@ static void defaults_screen(void) {
   }
 }
 
-static const char *const about_titles[6] = {"About", "Controls", "License", "Video and converter", "SD card and files", "Text and fonts"};
-static const char *const about_lines[6][9] = {
+static const char *const about_titles[7] = {"About", "Controls", "License", "Video and converter", "SD card and files", "Text and fonts", "Songs"};
+static const char *const about_lines[7][9] = {
   {"gbavideo " VERSION, "(c) 2026 Halim Jarrar", "GPL-3.0-or-later", "No warranty.", "Source:", "github.com/Xinon232/gbavideo",
    "halimj.itch.io", "gba@halim-jarrar.de", ""},
   {"#File list", "A: Open   B: Back", "Select: Settings", "#Playing", "A: Pause   Start: Bookmark",
    "Left / Right: Seek (hold)", "Up / Down: Volume Boost", "Select: Menu   L+R: Lock", "Hold Start 1 s: Unlock"},
   {"gbavideo is free software under", "the GNU GPL 3.0 or later", "(GPL-3.0-or-later).", "It comes with no warranty.",
-   "#Source code", "github.com/Xinon232/gbavideo", "Parts made by others and their", "licenses are on the next pages.", ""},
+   "#Source code", "github.com/Xinon232/gbavideo", "Parts made by others and their", "licenses are on the next pages.", "Helix: see Songs and NOTICES."},
   {"#Video codec and format", "Ausar's GBA Video Player", "License: GPL-3.0", "used with Ausar's permission",
    "#PC converter", "GBA Video Studio by CompuMaxx", "License: GPL-3.0", "", ""},
   {"#SD card driver: SuperCard", "SuperFW by David Guillen Fandos", "License: GPL 3.0 or later", "#EverDrive and Omega drivers",
@@ -243,6 +246,8 @@ static const char *const about_lines[6][9] = {
    "Files: FatFs by ChaN (BSD style)"},
   {"#Text renderer", "SuperFW by David Guillen Fandos", "License: GPL 3.0 or later", "#Fonts", "UNSCII by Viznut: GPL",
    "GNU Unifont: GPL 2.0 or later", "with the font exception", "5x7 font: gbamp3 (GPL 3.0+)", ""},
+  {"#MP3 decoder", "Helix DNA Client technology", "included. Copyright (c)", "RealNetworks, Inc., 1995-2002.", "All rights reserved.",
+   "License: RealNetworks Public", "Source License 1.0", "#MP3 and GAC player", "gbamp3 by Halim Jarrar (GPL)"},
 };
 
 static void settings_screen(void) {
@@ -260,7 +265,7 @@ static void settings_screen(void) {
     case SET_RATE: if ((c = ui_choose("Frame rate", rate_names, 3, s->frame_mode, SCR_CHOICE)) >= 0) s->frame_mode = (uint8_t)c; break;
     case SET_BOOST: s->boost_on ^= 1; s->boost_level = 0; break;
     case SET_DEFAULTS: defaults_screen(); break;
-    case SET_ABOUT: ui_pages(about_titles, about_lines, 6, SCR_ABOUT); break;
+    case SET_ABOUT: ui_pages(about_titles, about_lines, 7, SCR_ABOUT); break;
     default: break;
     }
   }
@@ -275,8 +280,11 @@ static void settings_screen(void) {
 /* ---- the SELECT menu during playback ---- */
 enum { M_CONTINUE, M_SAVE, M_NOSAVE, M_ANGLE, M_SCREEN, M_SUBS, M_SEEK, M_ROWS };
 static const struct video_rec *menu_rec;
+/* 5.0: a song's menu has no Screen row */
+static unsigned menu_item(unsigned i) { return song_playing && i >= M_SCREEN ? i + 1 : i; }
 static void menu_row(const struct list *l, unsigned i, struct row *o) {
   (void)l;
+  i = menu_item(i);
   if (!STATS->menu_drawn_vbl) STATS->menu_drawn_vbl = vblank_count;   /* (tests: when the menu is first drawn) */
   switch (i) {
   case M_CONTINUE: strcpy(o->text, "Continue"); break;
@@ -285,7 +293,7 @@ static void menu_row(const struct list *l, unsigned i, struct row *o) {
   case M_ANGLE: name_value(o->text, "Angle", angle_names[menu_rec ? rec_angle(menu_rec) : 0]); o->flags |= RF_SEP; break;
   case M_SCREEN: name_value(o->text, "Screen", screen_names[menu_rec ? rec_screen(menu_rec) : 0]); break;
   case M_SUBS: name_value(o->text, "Subtitles", subs_enabled() ? "On" : "Off"); break;
-  default: name_value(o->text, "Seeking", step_names[save.set.seek_step]); strcpy(o->right, "(all videos)"); break;
+  default: name_value(o->text, "Seeking", step_names[save.set.seek_step]); strcpy(o->right, "(all files)"); break;
   }
 }
 
@@ -434,31 +442,31 @@ int playback_menu(const char *t, struct video_rec *rec) {
   menu_rec = rec;
   STATS->menu_drawn_vbl = 0;
   ui_begin();
-  struct list l = {.title = t, .count = M_ROWS, .exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_MENU,
+  struct list l = {.title = t, .count = song_playing ? M_ROWS - 1 : M_ROWS, .exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_MENU,
                    .row = menu_row};
   for (;;) {
-    unsigned k = list_run(&l);
+    unsigned k = list_run(&l), sel = menu_item(l.sel);
     if (k == LIST_LOCK) { ui_sleep(); continue; }
-    if (k != KEY_A || l.sel == M_CONTINUE) return MENU_CONTINUE;
-    if (l.sel == M_SAVE) return MENU_LIST_SAVE;
-    if (l.sel == M_NOSAVE) return MENU_LIST_NOSAVE;
+    if (k != KEY_A || sel == M_CONTINUE) return MENU_CONTINUE;
+    if (sel == M_SAVE) return MENU_LIST_SAVE;
+    if (sel == M_NOSAVE) return MENU_LIST_NOSAVE;
     int c;
-    if (l.sel == M_ANGLE && rec && (c = ui_choose("Angle", angle_names, 4, rec_angle(rec), SCR_ANGLE)) >= 0 && (unsigned)c != rec_angle(rec)) {
+    if (sel == M_ANGLE && rec && (c = ui_choose("Angle", angle_names, 4, rec_angle(rec), SCR_ANGLE)) >= 0 && (unsigned)c != rec_angle(rec)) {
       rec_set_angle(rec, (unsigned)c);
       play_angle((unsigned)c);
       volatile struct gbv_stats *s = STATS;
       if (save_write()) s->saves_failed++; else s->saves_ok++;
     }
     /* 3.0: the screen mode of this video (shown when the menu closes) */
-    if (l.sel == M_SCREEN && rec && (c = ui_choose("Screen", screen_names, 4, rec_screen(rec), SCR_CHOICE)) >= 0 && (unsigned)c != rec_screen(rec)) {
+    if (sel == M_SCREEN && rec && (c = ui_choose("Screen", screen_names, 4, rec_screen(rec), SCR_CHOICE)) >= 0 && (unsigned)c != rec_screen(rec)) {
       rec_set_screen(rec, (unsigned)c);
       screen_mode = (unsigned)c;
       STATS->widescreen = (uint32_t)c;
       volatile struct gbv_stats *s = STATS;
       if (save_write()) s->saves_failed++; else s->saves_ok++;
     }
-    if (l.sel == M_SUBS && rec) subs_page(rec);
-    if (l.sel == M_SEEK && (c = ui_choose("Seek step (all videos)", step_names, 6, save.set.seek_step, SCR_SEEK)) >= 0) {
+    if (sel == M_SUBS && rec) subs_page(rec);
+    if (sel == M_SEEK && (c = ui_choose("Seek step (all files)", step_names, 6, save.set.seek_step, SCR_SEEK)) >= 0) {
       save.set.seek_step = (uint8_t)c;
       play_settings();
     }
@@ -470,6 +478,7 @@ int main(void) {
   for (unsigned i = 0; i < 0x1000 / 4; i++) ((volatile uint32_t *)GBV_STATS_ADDR)[i] = 0;
   s->magic = GBV_STATS_MAGIC;
   s->state = ST_BOOT;
+  iwov_use(IWOV_VIDEO);                            /* the video decoders' IWRAM code */
   ui_begin();
   R16(REG_TM2CNT + 2) = 0;
   R16(REG_TM3CNT + 2) = 0;
@@ -501,7 +510,7 @@ int main(void) {
   save_load(ring);
   play_settings();
   struct list l = {.exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_LIST, .row = list_row,
-                   .empty = "No videos here.\nPut .gbvideo files into\nthe folder gbavideo\non the SD card."};
+                   .empty = "Nothing here.\nPut .gbvideo, .mp3 or\n.gac files into the\nfolder gbavideo\non the SD card."};
   int rescan = 1;
   for (;;) {
     if (rescan) {
@@ -513,8 +522,8 @@ int main(void) {
       rescan = 0;
     }
     l.title = dir_title();
-    if (strcmp(cur_dir, ROOT)) l.empty = "No videos in this folder.";
-    else l.empty = "No videos here.\nPut .gbvideo files into\nthe folder gbavideo\non the SD card.";
+    if (strcmp(cur_dir, ROOT)) l.empty = "Nothing to play in\nthis folder.";
+    else l.empty = "Nothing here.\nPut .gbvideo, .mp3 or\n.gac files into the\nfolder gbavideo\non the SD card.";
     ui_begin();
     unsigned k = list_run(&l);                     /* (state ST_PICKER once it is drawn) */
     if (k == LIST_LOCK) { ui_sleep(); continue; }

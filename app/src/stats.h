@@ -72,9 +72,13 @@ struct gbv_stats {
   uint32_t speed16, speed4, speed64, speed1, speedj, speed_pad[3];  /* 1088: speed test ROM (KiB/s): 16 / 4 / 64 / 1 sectors at a time, 16 at random places */
   uint32_t menu_key_vbl, menu_drawn_vbl, resync_vbls, resync_pics;   /* 1120: SELECT taken; the menu drawn; the last restart after the menu (refreshes); pictures it decoded */
   uint32_t resync_bytes, resync_max_vbls, menu_pad[2];               /* 1136: bytes it read; the longest restart; [0]: menu closed -> next picture shown (refreshes); [1]: menus left with the kept picture (4.0) */
+  /* 5.0: songs (song.c) */
+  uint32_t iwov, song_kind, song_rate, song_ms;                       /* 1152: IWRAM overlay loaded (iwov.h); 1 MP3 / 2 GAC; output rate; time on the clock (ms) */
+  uint32_t song_total_ms, song_frames, song_cycles, song_cycles_max;  /* 1168: length (ms, 0: unknown yet); frames / blocks decoded; decoding cycles (sum; one frame's most) */
+  uint32_t song_errors, song_arena, song_seek_ms, song_mp3_mode;      /* 1184: decoder errors (frames skipped); Helix memory used; the last seek's target; Helix output mode */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
-_Static_assert(sizeof(struct gbv_stats) == 1152, "stats layout");
+_Static_assert(sizeof(struct gbv_stats) == 1200, "stats layout");
 
 #define STATS ((volatile struct gbv_stats *)GBV_STATS_ADDR)
 #endif
