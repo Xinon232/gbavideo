@@ -1,5 +1,7 @@
 # gbavideo 5.0
 
+halimj.itch.io
+
 A video and music player for the Game Boy Advance. It plays videos streamed from the
 SD card of a **SuperCard SD**, **EZ-Flash Omega** (also the Definitive
 Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
