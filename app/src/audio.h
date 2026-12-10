@@ -10,6 +10,10 @@ unsigned keys_take_edges(void);                  /* test build GBV_KEY_LATCH onl
 void irq_handler(void);
 void audio_reset(uint32_t abs);
 void audio_start(unsigned timer_reload);
+/* 5.1: 1: the next audio_start plays FIFO A on the left and FIFO B on the
+ * right, 8 bits each (a stereo GAC song); 0: both on both sides, their sum
+ * a 9-bit mono sample (everything else). */
+void audio_set_stereo(unsigned on);
 void audio_stop(void);
 int audio_running(void);
 unsigned audio_space(void);

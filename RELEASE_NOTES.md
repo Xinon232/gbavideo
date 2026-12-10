@@ -1,3 +1,14 @@
+# gbavideo 5.1
+
+Videos, songs, settings and bookmarks of 5.0 are kept; the converter stays 4.2.
+
+- **Stereo GAC songs play in stereo**, by themselves (no setting): FIFO A
+  on the left, B on the right, 8 bits each, exactly as gbamp3 plays them
+  (GAC v4's mid and half-rate side). The song screen says "stereo".
+- Everything else stays 9-bit mono: mono GAC files, MP3 files and videos.
+- Fix: the last moment of a song could run dry (one underrun) before the
+  song ended; the end is now padded with silence.
+
 # gbavideo 5.0
 
 Videos, settings and bookmarks of 4.x are kept; the converter stays 4.2.

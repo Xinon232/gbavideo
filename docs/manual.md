@@ -1,4 +1,4 @@
-# gbavideo 5.0
+# gbavideo 5.1
 
 ## Instruction manual
 
@@ -7,7 +7,7 @@ a SuperCard SD, EZ-Flash Omega or EverDrive GBA. You convert your videos on
 a PC (Windows or Linux) into `.gbvideo` files with the GBA Video Converter,
 copy them to the card, and play them with pictures at up to 30 frames per
 second and mono sound. It also plays **songs**: `.mp3` files and gbamp3's
-`.gac` files, in mono, with the same keys and settings. Bookmarks, `.srt`
+`.gac` files (stereo GAC files in stereo), with the same keys and settings. Bookmarks, `.srt`
 subtitles, four screen angles, a lock and sleep are built in.
 
 ## Quickstart
@@ -170,10 +170,12 @@ screens-playing.png 14 Locked, screen on
 
 ## Songs (MP3 and GAC)
 
-gbavideo 5.0 plays `.mp3` files and the `.gac` files of gbamp3's converter
+gbavideo plays `.mp3` files and the `.gac` files of gbamp3's converter
 (GAC version 4) from the same folders as the videos; they are listed with
-them. The sound is always **mono** (a stereo song's two channels are
-mixed), as for videos.
+them. A **stereo GAC file plays in stereo** by itself (left and right
+through headphones, 8 bits each, exactly as gbamp3 plays it; the screen
+says "stereo"). Everything else is **mono**, 9 bits: mono GAC files, MP3
+files (a stereo MP3's two channels are mixed) and videos.
 
 - **MP3**: MPEG-1, 2 and 2.5 Layer III, 8 to 48 kHz, constant or variable
   bitrate up to 320 kbps, with or without ID3 tags. It is decoded with

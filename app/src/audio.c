@@ -159,11 +159,16 @@ int audio_cut(uint32_t abs) {
   return 1;
 }
 
+static unsigned audio_lr;
+void audio_set_stereo(unsigned on) { audio_lr = on ? 1u : 0u; }
+
 void audio_start(unsigned reload) {
   if (!reload || audio_on) return;
   R16(REG_SOUNDCNT_X) = 0x0080;                 /* sound on */
   R16(REG_SOUNDCNT_L) = 0;
-  R16(REG_SOUNDCNT_H) = 0xBB0E;                 /* DMG 100%, FIFO A and B 100%, left + right, timer 0, reset */
+  /* DMG 100%, FIFO A and B 100%, timer 0, reset; mono: both on left + right,
+   * 5.1 stereo: A left, B right (gbamp3's routing) */
+  R16(REG_SOUNDCNT_H) = audio_lr ? 0x9A0E : 0xBB0E;
   /* 28 samples first (gbamp3: 16 + 12): the interrupt after 16 refills 16,
    * so 12 samples of slack remain and at most 7 words are in the FIFO */
   uint32_t rd = audio_rd;

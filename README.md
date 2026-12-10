@@ -1,4 +1,4 @@
-# gbavideo 5.0
+# gbavideo 5.1
 
 halimj.itch.io
 
@@ -8,8 +8,8 @@ Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
 (15 or 20 if you like) with mono sound, from cards with FAT32 or exFAT up to
 2 TiB, files larger than 4 GiB included. The videos are converted on a PC
 (Windows or Linux) with the **GBA Video Converter**, which comes with it.
-It also plays **songs**: `.mp3` files and gbamp3's `.gac` files, in mono,
-with the same keys, menu and settings (5.0).
+It also plays **songs**: `.mp3` files and gbamp3's `.gac` files (stereo GAC in stereo),
+with the same keys, menu and settings (5.0, stereo 5.1).
 
 - A file list of the `/gbavideo` folder with sub-folders (videos and
   songs); bookmarks
@@ -116,7 +116,7 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 5.0, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
+gbavideo 5.1, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
 with an additional permission for linking with the Helix MP3 decoder,
 without any warranty. The video codec is Ausar's GBA Video Player
 (GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); the

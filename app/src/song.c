@@ -97,9 +97,11 @@ static struct SongMeta meta;
 static uint32_t length_ms;
 static uint32_t wr_abs;              /* sound position (samples) after the last one pushed */
 static int paused, ended, eof, seek_dir, locked, screen_off, settings_dirty;
+static uint32_t end_abs;             /* 5.1: the sound position after the last sample (eof) */
 static uint32_t repeat_at, view_ms;  /* view_ms: the time shown while not playing (paused, seeking, ended) */
 static int gain;
-static int32_t err9;
+static int32_t err9, err_r;
+static unsigned lr;                  /* 5.1: a stereo GAC song, played in stereo */
 static HMP3Decoder dec;
 static unsigned discard;             /* MP3 frames that may fail unreported (after a seek: their bit reservoir is before it) */
 static struct song_rs rs;            /* the MP3 sound's resampling (song_rs.c) */
@@ -138,7 +140,8 @@ static int decode_step(void) {
       gbv_gacblk_begin(&gb, b, sf_gac()->channels, frames, gb.skip);
       have_block = 1;
     }
-    n = gbv_gacblk_units(&gb, 16, oa, ob, gain, &err9);
+    if (lr) { int32_t e[2] = {err9, err_r}; n = gbv_gacblk_units_lr(&gb, 16, oa, ob, gain, e); err9 = e[0]; err_r = e[1]; }
+    else n = gbv_gacblk_units(&gb, 16, oa, ob, gain, &err9);
     if (!gb.left) { have_block = 0; gb.skip = 0; }
     s->song_frames++;
   } else {
@@ -186,7 +189,17 @@ static int fill(unsigned target) {
   while (!eof && audio_queued() < target) {
     int r = decode_step();
     if (r < 0) return -1;
-    if (r == 0) { eof = 1; break; }
+    if (r == 0) {
+      /* 5.1: silence behind the last sample, so the sound does not run dry
+       * (an underrun) before the loop sees that it has played out */
+      eof = 1;
+      end_abs = wr_abs;
+      unsigned pad = audio_space() < 2048u ? audio_space() & ~3u : 2048u;
+      memset(oa, 0, pad);
+      memset(ob, 0, pad);
+      if (pad) audio_push(oa, ob, pad, wr_abs + pad);
+      break;
+    }
     if (keys_debounced() != input_held || (keys_seen & ~input_held)) break;
   }
   return 0;
@@ -271,7 +284,7 @@ static void draw_screen(void) {
     o = fmt_u(o, rate);
     o = fmt_s(o, " Hz");
   }
-  fmt_s(o, ", mono");
+  fmt_s(o, lr ? ", stereo" : ", mono");
   line(88, t, C_GREY, 0);                           /* (the bottom: subtitles) */
   shown_s = shown_bar = ~0u;
   draw_time(1);
@@ -316,7 +329,7 @@ static int jump(uint32_t ms) {
   if (length_ms && ms >= length_ms) ms = length_ms > 1000 ? length_ms - 1000 : 0;
   s->song_seek_ms = ms;
   audio_stop();
-  err9 = 0;
+  err9 = err_r = 0;
   eof = ended = 0;
   if (kind == SONG_GAC) {
     uint32_t target = abs_of(ms), f0;
@@ -563,6 +576,9 @@ int song_play(const char *path, const char *title, struct video_rec *rec, uint32
     iwov_use(IWOV_MP3);
   }
   R16(0x04000088) = (uint16_t)(rate > 32768 ? 0x4200 : 0x0200);
+  lr = kind == SONG_GAC && sf_gac()->channels == 2;   /* 5.1: a stereo GAC song plays in stereo */
+  audio_set_stereo(lr);
+  s->out_stereo = lr;
 
   s->song_kind = kind;
   s->song_rate = rate;
@@ -608,7 +624,7 @@ int song_play(const char *path, const char *title, struct video_rec *rec, uint32
     if (!paused && !seek_dir && !ended) {
       if (fill(FILL_TARGET) < 0) { result = PLAY_CARD_ERROR; break; }
       if (!audio_running() && audio_queued()) audio_start(reload);
-      if (eof && audio_queued() < 16) {              /* played out: the end */
+      if (eof && (audio_queued() < 16 || (audio_running() && (int32_t)(audio_abs_rd() - end_abs) >= 0))) {   /* played out: the end */
         view_ms = length_ms ? length_ms : ms_of(wr_abs);
         audio_stop();
         ended = 1;
@@ -641,6 +657,7 @@ out:
   locked = screen_off = 0;
   s->locked = s->screen_off = 0;
   song_playing = 0;
+  audio_set_stereo(0);                              /* (videos: mono) */
   ui_begin();
   if (result == PLAY_OK) s->state = ST_PICKER;
   return result;
