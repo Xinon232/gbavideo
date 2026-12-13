@@ -1,11 +1,15 @@
 # GBA Video Converter (PC)
 
 Converts videos — anything FFmpeg reads: mp4, mkv, avi, mov, webm, mpg, wmv,
-… — into `.gbvideo` files for the Game Boy Advance player. It runs on
-**Windows and Linux**, as a window (`gbvideo-converter`) and as a command
-(`gbvconv`). Both convert through the same code (`gbvconv.convert` in
+… — into `.gbvideo` files for the Game Boy Advance player, and (window,
+5.0) music files into `.gac` songs. It runs on **Windows, Linux and
+macOS**, as a window (`gbvideo-converter`) and as a command (`gbvconv`,
+videos). Both convert videos through the same code (`gbvconv.convert` in
 [`converter/gbvconv.py`](../converter/gbvconv.py)): the window makes the
-same file as the command with the same settings, byte for byte.
+same file as the command with the default settings, byte for byte. Songs
+are made by gbamp3's converter (`converter/gacsong.py`, a copy of gbamp3's
+`tools/gbacache.py`), the same bytes as gbamp3's converter at 32768 Hz
+stereo.
 
 ![The converter window](screens/converter.png)
 
@@ -23,8 +27,10 @@ FFmpeg are inside.
 
 | System | Archive | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-1.2-windows-x64.zip` | double-click `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-1.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-5.0-windows-x64.zip` | double-click `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 …) | `gbvideo-converter-5.0-linux-x86_64.zip` | `./gbvideo-converter` |
+| macOS 12 or newer, Apple Silicon | `gbvideo-converter-5.0-macos-arm64.zip` | `gbvideo-converter.app` |
+| macOS 12 or newer, Intel | `gbvideo-converter-5.0-macos-x64.zip` | `gbvideo-converter.app` |
 
 - Windows: the program is not signed, so SmartScreen may warn the first
   time ("More info" > "Run anyway" if you trust the download).
@@ -53,33 +59,36 @@ command line alone needs only numpy and an FFmpeg.
 
 ## Using the window
 
-1. **Add videos…** (or drop files on the window). Each video is a line in
-   the list on the left; the one selected is shown and edited.
-2. **Look at it.** Click or drag on the timeline (Left / Right move one
+Since 5.0 the window has no picture or sound settings: videos get the
+defaults below (the best on the GBA), music always becomes GAC at 32768 Hz
+in stereo.
+
+1. **Add files…** (or drop files or folders on the window): videos and
+   music. Each file is a line in the list on the left (*video* or *music*);
+   a file with only sound (also an `.mp4`) counts as music.
+2. **Look at a video.** Click or drag on the timeline (Left / Right move one
    frame, Page Up / Down 10 s). The left picture is the source; the right
    one is the GBA screen as the player will show it, scaled by the same
    FFmpeg filter as the conversion (5-bit colour, the picture where the
-   player puts it). **Show encoded** shows the picture after encoding (as a
-   keyframe at the chosen quality; slower).
-3. **Trim** if you want only a part: **Start here** / **End here** at the
-   picture shown, or type the times; **Whole video** undoes it.
-4. **Settings** (below). They belong to the selected video; **Use these
-   settings for all** copies them to every video in the list (not the trim,
-   title or output). New videos get the settings shown.
-5. **Convert all.** The videos are converted one after the other; the bar
-   shows the progress, the frames per second and the time left; **Cancel**
-   stops (nothing half-written is left behind). A video that fails says why
-   (for example a file FFmpeg cannot read) and the others go on.
-6. Copy the `.gbvideo` files to `/gbavideo` on the SD card.
+   player puts it).
+3. **Trim** if you want only a part (videos): **Start here** / **End here**
+   at the picture shown, or type the times; **Whole video** undoes it.
+4. **File**: the title stored in a video and the output file (next to the
+   original; type another path or use **…** to change it).
+5. **Convert all.** The files are converted one after the other; **Cancel**
+   stops (nothing half-written is left behind). A file that fails says why
+   and the others go on.
+6. Copy the `.gbvideo` and `.gac` files to `/gbavideo` on the SD card,
+   and a `.srt` with a video's name next to it for subtitles (the converter
+   does not copy `.srt` files).
 
-The window remembers its settings, the output folder, the number of CPU
-cores and its size (Linux: `~/.config/gbavideo/gbvideo-converter.ini`,
-Windows: `%APPDATA%\gbavideo\gbvideo-converter.ini`). **Copy command** puts
-the `gbvconv.py` command for the selected video on the clipboard. **Reset
-settings to default** sets the settings of the selected video (and of the
-videos added later) back to the defaults in bold below.
+The window remembers its size and the folder files were added from
+(Linux: `~/.config/gbavideo/gbvideo-converter.ini`, Windows:
+`%APPDATA%\gbavideo\gbvideo-converter.ini`).
 
 ## Settings
+
+The window uses the defaults (bold); the command line has them all.
 
 | Setting | Values (default first) | What it does |
 |---|---|---|
@@ -94,15 +103,7 @@ videos added later) back to the defaults in bold below.
 | Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | Rates the GBA's timer makes exactly. 32768 Hz is the GBA sound output's own rate and the clearest; lower rates need less data. The sound and the pictures are placed by the source's timestamps (a hole in the sound is filled with silence, a picture that starts late is held from the start), so long films stay in step. |
 | Volume | **0 dB** (−20 … +20) | Louder or quieter sound (after the level). |
 | Title | the video's name | Stored in the file. |
-| Output | `<video name>.gbvideo` next to the video | Or a folder of your choice for new videos (*New files*), or any file name (…). |
-| Subtitles | **copy** | A `.srt` with the video's name (any case) is copied next to the output as `<output name>.srt`. The GBA reads `.srt` files as they are (UTF-8, UTF-16, Windows code pages); nothing is converted. |
-| CPU cores | all | Encoder processes. The file is the same with any number. |
-
-**Estimate.** The window shows the size and data rate of a typical film
-with the settings and the trimmed length, worked out from measurements (Big Buck Bunny at 240x160 / 20 fps / medium: about 56 KiB/s
-without and 68 KiB/s with skippable frames, sound included), and the most it
-can be (the peak rate for the whole length). A still picture needs a quarter
-of the typical size; noise, fast pans or grain run up to the peak rate.
+| Output | `<video name>.gbvideo` next to the video | Or any file name (type it, or …). |
 
 ## The command line
 

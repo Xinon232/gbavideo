@@ -68,7 +68,8 @@ class Job:
     """One video in the queue: its source, trim, title, output and settings."""
     _next = 1
 
-    def __init__(self, source, info, settings, out_dir=None):
+    def __init__(self, source, info, settings, out_dir=None, kind='video'):
+        self.kind = kind                      # 'video' (.gbvideo) or 'song' (.gac)
         self.id = Job._next
         Job._next += 1
         self.source = os.path.abspath(source)
@@ -77,7 +78,7 @@ class Job:
         self.start = 0.0
         self.end = None                       # None: to the end
         self.title = os.path.splitext(os.path.basename(source))[0]
-        self.output = default_output(self.source, out_dir)
+        self.output = default_output(self.source, out_dir, '.gbvideo' if kind == 'video' else '.gac')
         self.status = 'Waiting'
         self.message = ''
         self.summary = None
@@ -114,10 +115,51 @@ class Job:
             a += ['--workers', str(workers)]
         return a
 
+    def work(self):
+        """What the convert thread does: (id, kind, gbvconv options or (source, output), copy .srt)."""
+        if self.kind == 'video':
+            return (self.id, 'video', self.argv() + ['--quiet'], self.settings['copy_srt'])
+        return (self.id, 'song', (self.source, self.output), False)
 
-def default_output(source, out_dir=None):
+
+VIDEO_EXT = ('.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ts', '.m2ts', '.wmv', '.flv',
+             '.ogv', '.3gp', '.vob', '.gif')
+AUDIO_EXT = ('.mp3', '.wav', '.flac', '.ogg', '.oga', '.opus', '.m4a', '.aac', '.wma', '.aif', '.aiff', '.mka',
+             '.ape', '.wv', '.mp2', '.ac3')
+SONG_RATE = 32768                  # the GBA sound output's own rate: no false tones (44.1 kHz has them)
+
+
+def wanted(name):
+    """A file a dropped folder contributes (by its extension)."""
+    return os.path.splitext(name)[1].lower() in VIDEO_EXT + AUDIO_EXT
+
+
+def _has_audio(path):
+    p = subprocess.run([gbvconv.find_ffmpeg(), '-hide_banner', '-nostdin', '-i', path], capture_output=True,
+                       **gbvconv.popen_kw())
+    return ' Audio: ' in p.stderr.decode('utf-8', 'replace')
+
+
+def make_job(path, out_dir=None):
+    """A Job for a video (with a picture) or a song (sound only, or a music
+    file whose picture is just its cover). ConvertError when neither."""
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise gbvconv.ConvertError(f'{path}: no such file')
+    if os.path.splitext(path)[1].lower() not in AUDIO_EXT:
+        try:
+            return Job(path, gbvconv.probe(path), DEFAULTS, out_dir)
+        except gbvconv.ConvertError:
+            if not _has_audio(path):
+                raise
+    elif not _has_audio(path):
+        raise gbvconv.ConvertError(f'{os.path.basename(path)}: no sound ffmpeg can read')
+    return Job(path, dict(duration=None), DEFAULTS, out_dir, kind='song')
+
+
+def default_output(source, out_dir=None, ext='.gbvideo'):
     stem = os.path.splitext(os.path.basename(source))[0]
-    return os.path.join(out_dir or os.path.dirname(os.path.abspath(source)), stem + '.gbvideo')
+    return os.path.join(out_dir or os.path.dirname(os.path.abspath(source)), stem + ext)
 
 
 def command_line(argv):

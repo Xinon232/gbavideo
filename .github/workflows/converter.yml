@@ -7,8 +7,8 @@ name: Converter packages
 # (converter/build.py --smoke: a conversion from the command line and from
 # the window, headless, which must give the same file), runs the converter's
 # tests from source (where the repository has them), and keeps the archives and the FFmpeg source archive
-# (which must be published beside them) as workflow artifacts. No release
-# is published. PyInstaller cannot build for another system, so each package
+# (which must be published beside them) in an unpublished draft release
+# (the account's artifact storage is full). Nothing is published. PyInstaller cannot build for another system, so each package
 # is built on its own system.
 on:
   workflow_dispatch:
@@ -95,24 +95,21 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python tests/test_converter.py --package-archive dist
-      - name: macOS package to a draft release (the account's artifact storage is full; drafts are not published)
-        if: runner.os == 'macOS'
+      - name: Package to a draft release (the account's artifact storage is full; drafts are not published)
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "converter-${{ matrix.target }}-${{ github.run_id }}" --repo "$GITHUB_REPOSITORY" --draft \
             --target "$GITHUB_SHA" --title "Converter ${{ matrix.target }} (run ${{ github.run_id }})" \
             --notes "Built by the Converter packages workflow from $GITHUB_SHA. Draft: not published." \
-            dist/*.zip dist/*.sha256 dist/ffmpeg-*-source.tar.gz
+            $(ls dist/*.zip dist/*.tar.gz dist/*.sha256 2>/dev/null)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: runner.os != 'macOS'
+        continue-on-error: true
         with:
-          name: gbvideo-converter-${{ matrix.target }}
+          name: gbvideo-converter-logs-${{ matrix.target }}
           path: |
-            dist/*.zip
-            dist/*.tar.gz
-            dist/*.sha256
             dist/ffmpeg/ffmpeg-build.json
             dist/ffmpeg/logs/
-          if-no-files-found: error
-          retention-days: 30
+          if-no-files-found: warn
+          retention-days: 7

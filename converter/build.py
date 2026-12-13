@@ -102,7 +102,7 @@ excl = ['tkinter', '_tkinter', 'imageio_ffmpeg', 'matplotlib', 'scipy', 'PIL', '
         'PySide6.QtOpenGLWidgets', 'PySide6.QtPrintSupport', 'PySide6.QtXml', 'PySide6.QtConcurrent',
         'PySide6.QtDesigner', 'PySide6.QtHelp', 'PySide6.QtUiTools']
 gui = Analysis([conv + '/gbvideo_converter/__main__.py'], pathex=[conv], binaries=[({ffmpeg!r}, 'ffmpeg')],
-               hiddenimports=['gbvconv', 'gbvfile', 'gbvideo_converter.app'], excludes=excl, noarchive=False)
+               hiddenimports=['gbvconv', 'gbvfile', 'gacsong', 'gac4', 'gbvideo_converter.app'], excludes=excl, noarchive=False)
 cli = Analysis([conv + '/gbvconv.py'], pathex=[conv], excludes=excl + ['PySide6', 'shiboken6'], noarchive=False)
 gpyz = PYZ(gui.pure)
 cpyz = PYZ(cli.pure)
@@ -268,10 +268,11 @@ def make_archive(pkg, dist):
         with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for p in sorted(pkg.rglob('*')):
                 z.write(p, Path(pkg.name) / p.relative_to(pkg))
-    else:
-        out = dist / f'{pkg.name}.tar.gz'
-        with tarfile.open(out, 'w:gz', compresslevel=9) as t:
-            t.add(pkg, arcname=pkg.name)
+    else:          # Linux: a zip too (5.0); zipfile stores the permissions, unzip and file managers keep them
+        out = dist / f'{pkg.name}.zip'
+        with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for p in sorted(pkg.rglob('*')):
+                z.write(p, Path(pkg.name) / p.relative_to(pkg))
     (dist / (out.name + '.sha256')).write_text(f'{sha256(out)}  {out.name}\n', encoding='utf-8')
     return out
 
@@ -344,6 +345,22 @@ def smoke(pkg, work):
         print(f'  window on macOS (cocoa): exit {r.returncode}, same file {ok}', flush=True)
         if not ok:
             raise RuntimeError(f'window on macOS failed: {r.stdout[-1500:]} {r.stderr[-1500:]}')
+    # 5.0: music through the window: a .gac song at 32768 Hz stereo
+    song = work / 'smoke song.m4a'
+    step('test song', [ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-f', 'lavfi', '-i', 'sine=f=660:d=4',
+                       '-filter_complex', 'amerge', '-c:a', 'aac', song])
+    out4 = work / 'smoke-song.gac'
+    rp2 = work / 'smoke-song-report.json'
+    r = subprocess.run([str(gui), '--smoke-test', str(song), str(out4)], capture_output=True, text=True, timeout=900,
+                       env=dict(env, GBV_SMOKE_REPORT=str(rp2)))
+    res = json.loads(rp2.read_text()) if rp2.exists() else {}
+    head = out4.read_bytes()[:24] if out4.exists() else b''
+    ok = r.returncode == 0 and res.get('ok') and res.get('kind') == 'song' and head[:8] == b'GBCACHE\0' and \
+        int.from_bytes(head[16:20], 'little') == 32768 and int.from_bytes(head[20:24], 'little') == 2
+    rep['steps'].append(dict(name='window song (headless)', exit=r.returncode, result=res))
+    print(f'  window song (headless): exit {r.returncode}, {res.get("status")}, 32768 Hz stereo {ok}', flush=True)
+    if not ok:
+        raise RuntimeError(f'window song failed: {r.stdout[-1500:]} {r.stderr[-1500:]} {res}')
     step('info', [cli, '--info', out1, out2])
     same = out1.read_bytes() == out2.read_bytes()
     rep['window_equals_command_line'] = same

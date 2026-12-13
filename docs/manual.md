@@ -14,11 +14,10 @@ subtitles, four screen angles, a lock and sleep are built in.
 
 For everyone who wants to start watching right away, here are the basics:
 
-1. **Convert** your videos on a PC with the GBA Video Converter
-   (`gbvideo-converter`): *Add videos…*, then *Convert all*. For the best
-   result, keep the default settings (30 fps, peak rate 200 KiB/s: the
-   optimal setting; if a video stutters on your card, see *Frame rate and
-   peak rate*).
+1. **Convert** your videos and music on a PC with the GBA Video Converter
+   (`gbvideo-converter`): *Add files…* (or drop them on the window), then
+   *Convert all*. There is nothing to set: videos become `.gbvideo` files,
+   music becomes `.gac` songs, next to the originals.
 2. **Copy** the `.gbvideo` files into a folder `gbavideo` at the root of the
    SD card (a `.srt` file with the same name next to a video gives it
    subtitles), and `gbavideo.gba` anywhere on the card. `.mp3` and `.gac`
@@ -386,8 +385,9 @@ not here.
 
 The GBA Video Converter turns any video FFmpeg reads (mp4, mkv, avi, mov,
 webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
-`.gbvideo` files. It has a window (`gbvideo-converter`) and a command line
-(`gbvconv`); both make the same file from the same settings.
+`.gbvideo` files, and any music file (mp3, flac, wav, ogg, opus, m4a, wma
+and more) into `.gac` songs. It has a window (`gbvideo-converter`) and a
+command line (`gbvconv`, videos only); both make the same file.
 
 ![The converter window (picture: Big Buck Bunny, © 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0)](screens/converter.png)
 
@@ -395,8 +395,10 @@ webm, mpg, wmv and more; H.264, H.265, VP9, AV1, MPEG-4 and others) into
 
 | System | Download | Start |
 |---|---|---|
-| Windows 10 / 11, 64-bit | `gbvideo-converter-4.2-windows-x64.zip` | `gbvideo-converter.exe` |
-| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-4.2-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+| Windows 10 / 11, 64-bit | `gbvideo-converter-5.0-windows-x64.zip` | `gbvideo-converter.exe` |
+| Linux x86-64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `gbvideo-converter-5.0-linux-x86_64.zip` | `./gbvideo-converter` |
+| macOS 12 or newer, Apple Silicon | `gbvideo-converter-5.0-macos-arm64.zip` | `gbvideo-converter.app` |
+| macOS 12 or newer, Intel | `gbvideo-converter-5.0-macos-x64.zip` | `gbvideo-converter.app` |
 
 Unpack the whole archive and keep its files together; Python, Qt and FFmpeg
 are inside, nothing else needs to be installed.
@@ -416,47 +418,40 @@ converter/gbvconv.py IN OUT` for the command line.
 
 ### The window
 
-1. **Add videos…** (or drop files on the window). Each video is a line in
-   the queue on the left; *Remove* takes the selected one out.
-2. **Look at it**: click or drag on the timeline (Left / Right one frame,
-   Page Up / Down 10 s). The left picture is the source, the right one the
-   GBA screen as the player shows it. *Show encoded* shows the picture
-   after compression (slower).
-3. **Trim** (optional): *Start here* / *End here* at the picture shown, or
-   type the times; *Whole video* undoes it.
-4. **Settings** (right; below). They belong to the selected video; new
-   videos get the settings shown; *Use these settings for all* copies the
-   picture and sound settings to every video in the queue; *Reset settings
-   to default* sets the selected video's settings (and those of videos added
-   later) back to the defaults (bold in the table).
-5. **Convert all**: the videos are converted one after another; the bar
-   shows the progress, the speed and the time left; *Cancel* stops (nothing
-   half-written is left). A video that fails is marked with the reason and
-   the others go on.
-6. Copy the `.gbvideo` files (and `.srt` files) to `/gbavideo` on the card.
+Since converter 5.0 the window has **no picture or sound settings**: every
+video gets the settings that work best on the GBA (below), and music always
+becomes a GAC song at 32768 Hz in stereo.
 
-The window remembers its settings, the output folder and its size. *Copy
-command* puts the matching `gbvconv` command on the clipboard. Help >
-*Settings explained* describes every setting.
+1. **Add files…** (or drop files or folders on the window): videos and
+   music. Each file is a line in the list on the left (*video* or *music*);
+   *Remove* takes the selected one out.
+2. **Look at a video**: click or drag on the timeline (Left / Right one
+   frame, Page Up / Down 10 s). The left picture is the source, the right
+   one the GBA screen as the player shows it.
+3. **Trim** (optional, videos only): *Start here* / *End here* at the
+   picture shown, or type the times; *Whole video* undoes it.
+4. **File**: where each file lands. *Output* shows the file the selected
+   video or song is written to: **next to the original** with the same name;
+   type another path or use *…* to change it. *Title* is stored in a
+   video (songs take their title and artist from their tags).
+5. **Convert all**: the files are converted one after another; the bar
+   shows the progress; *Cancel* stops (nothing half-written is left). A file
+   that fails is marked with the reason and the others go on. Existing
+   files are replaced only after a Yes.
+6. Copy the `.gbvideo` and `.gac` files to `/gbavideo` on the card.
+   Subtitles: copy a `.srt` file with the video's name next to it yourself
+   (the converter does not touch `.srt` files).
 
-### Settings
+The window remembers its size and the folder you added files from.
 
-| Setting | Values (default first) | What it does |
-|---|---|---|
-| Size | **Auto (fits the video)**, 240x160, 240x136 (16:9), 240x100 (2.4:1) | The picture on the GBA, always the full width. *Auto*: a widescreen video (with Fit: Black bars) keeps only its picture lines and the player draws the bars, so its Screen setting (Zoom, Stretch, Fill) can fill the screen; other videos get 240x160. Wide sizes need less data. The player never makes it smaller. |
-| Fit | **Black bars**, Crop, Stretch | How the video fills that size: the whole picture with bars, filled and cut at the edges, or filled and distorted. Keep Black bars for widescreen videos (the GBA's Screen setting fills the screen); Crop fills the screen with a 4:3 video. |
-| Frame rate | 15, 20, 24, **30** fps | The GBA's 59.73 Hz screen / 4, / 3, / 2.5, / 2. 30 fps with the peak rate of 200 KiB/s is the optimal setting: the smoothest motion with the detail of 24 fps at 160 (see *Frame rate and peak rate* below). 24 fps keeps every picture of a film made at 24 fps (each shown for 2 and 3 refreshes in turn) and needs less data (for slower cards). 20 fps needs even less. |
-| Quality | Low, **Medium**, High | Higher keeps more detail and makes bigger files. |
-| Peak rate | **200 KiB/s** (0 = no cap) | The most data the GBA reads from the card in any second (picture, sound and padding). Lower it if playback stutters on a slow card (below). |
-| Skippable frames | **On** | Every second frame may be left out by the player (Frame rate Auto / Half). About 20 % bigger files. |
-| Sound format | **GAC**, No sound | Always mono. GAC (gbamp3's codec) sounds clean with little data (about 9.3 KiB/s at 32768 Hz). |
-| Level | **Louder**, Louder and even out, As in the video | *Louder*: the sound as loud as it goes without clipping (films are often mixed 20–30 dB below full volume, too quiet for the GBA speaker); *even out* also makes quiet speech louder next to loud scenes. |
-| Sound rate | 10512, 13379, 18157, 21024, 26758, **32768** Hz | 32768 Hz is the GBA sound output's own rate and sounds clearest; lower rates need less data and sound duller. The GBA plays the sound noise shaped (as gbamp3). |
-| Volume | **0 dB** (−20 to +20) | Louder or softer sound (after the level). |
-| Title | the video's name | Stored in the file. |
-| Output | `<name>.gbvideo` next to the video | Or a folder for new files (*Folder…*), or any name (*…*). Existing files are replaced only after a Yes. |
-| Subtitles | **Copy** | A `.srt` with the video's name is copied next to the output with the output's name, so the GBA finds it. |
-| CPU cores | all | How many encoder processes run; the file is the same with any number. |
+### What the converter makes
+
+| | |
+|---|---|
+| Videos | 240 pixels wide; widescreen videos keep only their picture lines (the player draws the bars, its Screen setting can fill the screen); 30 fps; Medium quality; at most 200 KiB/s; skippable frames; mono GAC sound at 32768 Hz, made louder without clipping. |
+| Music | GAC (gbamp3's codec) at 32768 Hz, stereo, with the title, artist, album and cover from the file's tags. gbavideo plays it in stereo through headphones. 32768 Hz is the GBA sound output's own rate: the cleanest sound (44.1 kHz adds faint false tones on the GBA). |
+
+The command line (`gbvconv`, below) still has every option for videos.
 
 **Frame rate and peak rate: 30 fps and 200 KiB/s are optimal.** The
 default settings, 30 fps with a peak rate of 200 KiB/s, give the smoothest

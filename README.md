@@ -7,7 +7,7 @@ SD card of a **SuperCard SD**, **EZ-Flash Omega** (also the Definitive
 Edition) or **EverDrive GBA**: full-screen pictures at 24 frames per second
 (15 or 20 if you like) with mono sound, from cards with FAT32 or exFAT up to
 2 TiB, files larger than 4 GiB included. The videos are converted on a PC
-(Windows or Linux) with the **GBA Video Converter**, which comes with it.
+(Windows, Linux or macOS) with the **GBA Video Converter**, which comes with it.
 It also plays **songs**: `.mp3` files and gbamp3's `.gac` files (stereo GAC in stereo),
 with the same keys, menu and settings (5.0, stereo 5.1).
 
@@ -22,9 +22,9 @@ with the same keys, menu and settings (5.0, stereo 5.1).
 - Four screen angles (normal, sideways both ways, upside down); widescreen
   videos with their bars, zoomed, stretched or filled (per video); default
   settings for new videos; a frame rate setting for slow scenes.
-- The converter: a window with a queue of videos, a preview of the GBA
-  screen, trimming, a size estimate and batch conversion, and the same
-  conversion on the command line.
+- The converter: a window without settings for videos and music (a list,
+  a preview of the GBA screen, trimming, where the files go), and the same
+  video conversion on the command line.
 
 The instruction manual with every screen and key is
 [`gbavideo-full-controls.pdf`](gbavideo-full-controls.pdf).
@@ -39,8 +39,10 @@ The instruction manual with every screen and key is
 
    | System | Archive | Start |
    |---|---|---|
-   | Windows 10 / 11, 64-bit | `gbvideo-converter-2.0-windows-x64.zip` | `gbvideo-converter.exe` |
-   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-2.0-linux-x86_64.tar.gz` | `./gbvideo-converter` |
+   | Windows 10 / 11, 64-bit | `gbvideo-converter-5.0-windows-x64.zip` | `gbvideo-converter.exe` |
+   | Linux x86-64 (glibc 2.35 or newer) | `gbvideo-converter-5.0-linux-x86_64.zip` | `./gbvideo-converter` |
+   | macOS 12 or newer, Apple Silicon | `gbvideo-converter-5.0-macos-arm64.zip` | `gbvideo-converter.app` |
+   | macOS 12 or newer, Intel | `gbvideo-converter-5.0-macos-x64.zip` | `gbvideo-converter.app` |
 
    Nothing else needs to be installed. Windows may warn the first time
    because the program is not signed (*More info* > *Run anyway*). On Linux,
@@ -49,11 +51,12 @@ The instruction manual with every screen and key is
 
 ## Quick start
 
-1. Open the converter, **Add videos…**, keep the recommended settings and
-   **Convert all**. Each video becomes a `.gbvideo` file next to it (a
-   `.srt` with the video's name is copied along).
+1. Open the converter, **Add files…** (videos and music) and **Convert
+   all**. Each video becomes a `.gbvideo` file next to it, each music file
+   a `.gac` song.
 2. Make a folder `gbavideo` at the root of the SD card and copy the
-   `.gbvideo` (and `.srt`) files into it.
+   `.gbvideo` and `.gac` files into it (and a `.srt` with a video's name
+   for subtitles).
 3. Start `gbavideo.gba`, choose a video, press **A**. Songs (`.mp3`,
    `.gac`) can be copied into the same folder as they are.
 

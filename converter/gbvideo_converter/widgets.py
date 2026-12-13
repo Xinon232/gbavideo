@@ -2,7 +2,7 @@
 """Widgets of the converter window: the timeline with the trimmed range
 (after GBA Video Studio's video label with its range bar) and a picture
 label that scales its image without smoothing."""
-from PySide6.QtCore import Qt, Signal, QRectF, QPointF
+from PySide6.QtCore import Qt, Signal, QRectF, QPointF, QSize
 from PySide6.QtGui import QPainter, QColor, QImage, QPixmap, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget, QLabel, QSizePolicy
 
@@ -119,11 +119,33 @@ class Picture(QLabel):
         self.image = None
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(240, 160)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setStyleSheet('background: black; color: #bbb;')
+        sp = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        sp.setHeightForWidth(True)
+        self.setSizePolicy(sp)
+        self._style()
+
+    def _style(self):
+        # black only as the empty frame; a picture sits on the window's own
+        # colour, so a wide video gets no tall black bands around it
+        self.setStyleSheet('background: black; color: #bbb;' if self.image is None else '')
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, w):
+        if self.image is None or not self.image.width():
+            return w * 2 // 3
+        return max(160, w * self.image.height() // self.image.width())
+
+    def sizeHint(self):
+        return QSize(360, 240)
 
     def set_image(self, img):
         self.image = img
+        self._style()
+        self.updateGeometry()
+        if img is None:
+            self.setPixmap(QPixmap())          # (setText shows a message instead)
         self._rescale()
 
     def resizeEvent(self, e):
@@ -132,8 +154,7 @@ class Picture(QLabel):
 
     def _rescale(self):
         if self.image is None:
-            self.setPixmap(QPixmap())
-            return
+            return                             # keep a text shown in the empty frame
         size = self.size()
         if not self.smooth:      # whole multiples keep the GBA pixels square and sharp
             k = max(1, min(size.width() // self.image.width(), size.height() // self.image.height()))

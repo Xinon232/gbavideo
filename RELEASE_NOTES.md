@@ -1,3 +1,23 @@
+# GBA Video Converter 5.0
+
+The GBA app stays 5.1; this is the PC converter.
+
+- **No settings in the window.** The Picture, Sound and Estimate panels,
+  *Use these settings for all*, *Reset settings to default*, *Show encoded*,
+  *Copy command* and the CPU cores are gone: every video gets the defaults
+  (Auto size, black bars, 30 fps, Medium, 200 KiB/s, skippable frames, GAC
+  32768 Hz, Louder). The command line keeps every option.
+- **Music too.** Music files (mp3, flac, wav, ogg, opus, m4a, wma, …, also
+  a sound-only mp4) become `.gac` songs at 32768 Hz in stereo, with
+  gbamp3's encoder: the same bytes as gbamp3's converter. Folders can be
+  dropped on the window.
+- The preview and trimming stay; the pictures are only as tall as the video
+  (no tall black bands). The *File* section shows the title and the output
+  file (next to the original; type another path or use *…*); the *New
+  files* folder choice is gone.
+- `.srt` subtitles are no longer copied by the window: copy them next to
+  the video on the SD card yourself.
+
 # gbavideo 5.1
 
 Videos, songs, settings and bookmarks of 5.0 are kept; the converter stays 4.2.
