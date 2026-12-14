@@ -23,7 +23,7 @@ static void defaults(void) {
   save.records = SAVE_RECORDS;
   save.set.seek_step = 1;
   save.set.frame_mode = 2;          /* Auto */
-  save.set.sub_size = SUB_MEDIUM;
+  save.set.sub_size = SUB_BIG;
   save.set.sub_pos = SUB_BOTTOM;
   save.set.sub_style = SUB_BORDER;
 }
@@ -47,20 +47,23 @@ static void sanitize(void) {
   if (s->widescreen > 3) s->widescreen = SCREEN_ORIGINAL;
   if (s->def_angle > 3) s->def_angle = ANGLE_NORMAL;
   if (s->def_sub_off > 1) s->def_sub_off = 0;
+  if (s->def_picture > 2) s->def_picture = PICTURE_MIDDLE;
   if (s->boost_on > 1 || s->boost_level > 3) s->boost_on = s->boost_level = 0;
-  if (s->sub_size > 2) s->sub_size = SUB_MEDIUM;
+  s->sub_size = SUB_BIG;                       /* 5.4: the only size */
   if (s->sub_pos > 1) s->sub_pos = SUB_BOTTOM;
   if (s->sub_style > 2) s->sub_style = SUB_BORDER;
   stamp = 0;
   for (unsigned i = 0; i < SAVE_RECORDS; i++) {
     struct video_rec *r = &save.rec[i];
-    if (r->angle > 15) r->angle = 0;
+    if (r->angle > 63) r->angle = 0;
+    if (rec_picture(r) > 2) rec_set_picture(r, PICTURE_MIDDLE);
     /* 2.x: the look and the screen mode were for all videos: the record takes them */
     if (!(r->flags & SUBF_LOOK)) {
       rec_set_look(r, s->sub_size, s->sub_pos, s->sub_style);
       rec_set_screen(r, s->widescreen);
     }
-    if (rec_sub_size(r) > 2 || rec_sub_style(r) > 2) rec_set_look(r, SUB_MEDIUM, rec_sub_pos(r), SUB_BORDER);
+    if (rec_sub_style(r) > 2) rec_set_look(r, SUB_BIG, rec_sub_pos(r), SUB_BORDER);
+    else if (rec_sub_size(r) != SUB_BIG) rec_set_look(r, SUB_BIG, rec_sub_pos(r), rec_sub_style(r));
     if (save.rec[i].sub_timing > SUB_TIMING_MAX || save.rec[i].sub_timing < -SUB_TIMING_MAX) save.rec[i].sub_timing = 0;
     if (save.rec[i].used > stamp) stamp = save.rec[i].used;
   }
@@ -143,6 +146,7 @@ struct video_rec *save_video(const char *name, uint64_t size, int create) {
     const struct settings *s = &save.set;
     save.rec[i].angle = (uint8_t)(s->def_angle & 3u);
     rec_set_screen(&save.rec[i], s->widescreen);
+    rec_set_picture(&save.rec[i], s->def_picture);
     rec_set_look(&save.rec[i], s->sub_size, s->sub_pos, s->sub_style);
     if (s->def_sub_off) save.rec[i].flags |= SUBF_SET;   /* (chosen: Off) */
   }

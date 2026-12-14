@@ -38,7 +38,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "5.3"
+#define VERSION "5.4"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -164,14 +164,14 @@ static const char *const step_names[6] = {"1 s", "10 s", "1 min", "5 min", "10 m
 static const char *const rate_names[3] = {"Full", "Half", "Auto"};
 static const char *const screen_names[4] = {"Original", "Zoom", "Stretch", "Fill"};
 static const char *const angle_names[4] = {"Normal", "90\xc2\xb0 right", "90\xc2\xb0 left", "Upside down"};
-static const char *const sub_size_names[3] = {"Small", "Medium", "Big"};
+static const char *const picture_names[3] = {"Middle", "Top", "Bottom"};
 static const char *const sub_pos_names[2] = {"Top", "Bottom"};
 static const char *const sub_style_names[3] = {"Border", "Bars", "Half-transparent bars"};
 /* 3.0: the main Settings hold what is for all videos; angle, screen and
  * subtitles are set per video (the menu during playback), their values for
  * videos played for the first time on Change default settings. */
 enum { SET_LOCK, SET_RATE, SET_BOOST, SET_DEFAULTS, SET_ABOUT, SET_ROWS };
-enum { D_ANGLE, D_SCREEN, D_SUBS, D_SIZE, D_POS, D_STYLE, D_RESET, D_ROWS };
+enum { D_ANGLE, D_SCREEN, D_PICTURE, D_SUBS, D_POS, D_STYLE, D_RESET, D_ROWS };
 
 static void name_value(char *o, const char *name, const char *value) {
   o = fmt_s(o, name);
@@ -197,8 +197,8 @@ static void defaults_row(const struct list *l, unsigned i, struct row *o) {
   switch (i) {
   case D_ANGLE: name_value(o->text, "Angle", angle_names[s->def_angle & 3]); break;
   case D_SCREEN: name_value(o->text, "Screen", screen_names[s->widescreen & 3]); break;
+  case D_PICTURE: name_value(o->text, "Picture", picture_names[s->def_picture]); break;
   case D_SUBS: name_value(o->text, "Subtitles", s->def_sub_off ? "Off" : "On"); o->flags |= RF_SEP; break;
-  case D_SIZE: name_value(o->text, "Subtitle size", sub_size_names[s->sub_size]); break;
   case D_POS: name_value(o->text, "Subtitle position", sub_pos_names[s->sub_pos]); break;
   case D_STYLE: name_value(o->text, "Subtitle style", sub_style_names[s->sub_style]); break;
   default: strcpy(o->text, "Reset to default"); o->flags |= RF_SEP; break;
@@ -220,12 +220,12 @@ static void defaults_screen(void) {
     case D_ANGLE: if ((c = ui_pick("Angle (new videos)", angle_names, 4, s->def_angle & 3, SCR_CHOICE)) >= 0) s->def_angle = (uint8_t)c; break;
     case D_SCREEN: if ((c = ui_pick("Screen (new videos)", screen_names, 4, s->widescreen & 3, SCR_CHOICE)) >= 0) s->widescreen = (uint8_t)c; break;
     case D_SUBS: s->def_sub_off ^= 1; break;
-    case D_SIZE: if ((c = ui_pick("Subtitle size (new videos)", sub_size_names, 3, s->sub_size, SCR_CHOICE)) >= 0) s->sub_size = (uint8_t)c; break;
+    case D_PICTURE: if ((c = ui_pick("Picture (new videos)", picture_names, 3, s->def_picture, SCR_CHOICE)) >= 0) s->def_picture = (uint8_t)c; break;
     case D_POS: if ((c = ui_pick("Subtitle position (new videos)", sub_pos_names, 2, s->sub_pos, SCR_CHOICE)) >= 0) s->sub_pos = (uint8_t)c; break;
     case D_STYLE: if ((c = ui_pick("Subtitle style (new videos)", sub_style_names, 3, s->sub_style, SCR_CHOICE)) >= 0) s->sub_style = (uint8_t)c; break;
     default:
       s->def_angle = ANGLE_NORMAL; s->widescreen = SCREEN_ORIGINAL; s->def_sub_off = 0;
-      s->sub_size = SUB_MEDIUM; s->sub_pos = SUB_BOTTOM; s->sub_style = SUB_BORDER;
+      s->def_picture = PICTURE_MIDDLE; s->sub_pos = SUB_BOTTOM; s->sub_style = SUB_BORDER;
       break;
     }
   }
@@ -245,7 +245,7 @@ static const char *const about_lines[7][9] = {
    "EverDrive: code by krikzz, MIT", "Omega: halimj, GPL, after", "the Omega kernel (Apache 2.0)", "gbaSD by halimj (GPL)",
    "Files: FatFs by ChaN (BSD style)"},
   {"#Text renderer", "SuperFW by David Guillen Fandos", "License: GPL 3.0 or later", "#Fonts", "UNSCII by Viznut: GPL",
-   "GNU Unifont: GPL 2.0 or later", "with the font exception", "5x7 font: gbamp3 (GPL 3.0+)", ""},
+   "GNU Unifont: GPL 2.0 or later", "with the font exception", "5x7 font: gbamp3 (GPL 3.0+)", "Arabic: Ghoulam (CC BY 4.0)"},
   {"#MP3 decoder", "Helix DNA Client technology", "included. Copyright (c)", "RealNetworks, Inc., 1995-2002.", "All rights reserved.",
    "License: RealNetworks Public", "Source License 1.0", "#MP3 and GAC player", "gbamp3 by halimj (GPL)"},
 };
@@ -278,10 +278,10 @@ static void settings_screen(void) {
 }
 
 /* ---- the SELECT menu during playback ---- */
-enum { M_CONTINUE, M_SAVE, M_NOSAVE, M_ANGLE, M_SCREEN, M_SUBS, M_SEEK, M_ROWS };
+enum { M_CONTINUE, M_SAVE, M_NOSAVE, M_ANGLE, M_SCREEN, M_PICTURE, M_SUBS, M_SEEK, M_ROWS };
 static const struct video_rec *menu_rec;
-/* 5.0: a song's menu has no Screen row */
-static unsigned menu_item(unsigned i) { return song_playing && i >= M_SCREEN ? i + 1 : i; }
+/* 5.0: a song's menu has no Screen row (5.4: nor Picture) */
+static unsigned menu_item(unsigned i) { return song_playing && i >= M_SCREEN ? i + 2 : i; }
 static void menu_row(const struct list *l, unsigned i, struct row *o) {
   (void)l;
   i = menu_item(i);
@@ -292,6 +292,7 @@ static void menu_row(const struct list *l, unsigned i, struct row *o) {
   case M_NOSAVE: strcpy(o->text, "Back to list (without saving)"); break;
   case M_ANGLE: name_value(o->text, "Angle", angle_names[menu_rec ? rec_angle(menu_rec) : 0]); o->flags |= RF_SEP; break;
   case M_SCREEN: name_value(o->text, "Screen", screen_names[menu_rec ? rec_screen(menu_rec) : 0]); break;
+  case M_PICTURE: name_value(o->text, "Picture", picture_names[menu_rec ? rec_picture(menu_rec) : 0]); break;
   case M_SUBS: name_value(o->text, "Subtitles", subs_enabled() ? "On" : "Off"); break;
   default: name_value(o->text, "Seeking", step_names[save.set.seek_step]); strcpy(o->right, "(all files)"); break;
   }
@@ -358,7 +359,7 @@ static int import_screen(void) {
 }
 
 /* ---- the Subtitles page of the menu ---- */
-enum { S_ONOFF, S_IMPORT, S_TIMING, S_PLUS1, S_MINUS1, S_PLUS100, S_MINUS100, S_SIZE, S_POS, S_STYLE, S_ROWS };
+enum { S_ONOFF, S_IMPORT, S_TIMING, S_PLUS1, S_MINUS1, S_PLUS100, S_MINUS100, S_RESET, S_POS, S_STYLE, S_ROWS };
 static const struct video_rec *subs_rec;
 static char *fmt_timing(char *o, int t) {
   *o++ = t < 0 ? '-' : '+';
@@ -391,7 +392,7 @@ static void subs_row(const struct list *l, unsigned i, struct row *o) {
   case S_MINUS1: strcpy(o->text, "Timing -1 s"); break;
   case S_PLUS100: strcpy(o->text, "Timing +100 ms"); break;
   case S_MINUS100: strcpy(o->text, "Timing -100 ms"); break;
-  case S_SIZE: name_value(o->text, "Size", sub_size_names[subs_rec ? rec_sub_size(subs_rec) : s->sub_size]); break;
+  case S_RESET: strcpy(o->text, "Reset timing"); break;
   case S_POS: name_value(o->text, "Position", sub_pos_names[subs_rec ? rec_sub_pos(subs_rec) : s->sub_pos]); break;
   default: name_value(o->text, "Style", sub_style_names[subs_rec ? rec_sub_style(subs_rec) : s->sub_style]); break;
   }
@@ -426,7 +427,7 @@ static void subs_page(struct video_rec *rec) {
       break;
     }
     /* 3.0: the look of this video's subtitles */
-    case S_SIZE: if ((c = ui_pick("Size", sub_size_names, 3, rec_sub_size(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, (unsigned)c, rec_sub_pos(rec), rec_sub_style(rec)); break;
+    case S_RESET: rec->sub_timing = 0; STATS->sub_timing = 0; break;   /* 5.4: back to the file's own timing */
     case S_POS: if ((c = ui_pick("Position", sub_pos_names, 2, rec_sub_pos(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), (unsigned)c, rec_sub_style(rec)); break;
     case S_STYLE: if ((c = ui_pick("Style", sub_style_names, 3, rec_sub_style(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), rec_sub_pos(rec), (unsigned)c); break;
     default: break;
@@ -442,7 +443,7 @@ int playback_menu(const char *t, struct video_rec *rec) {
   menu_rec = rec;
   STATS->menu_drawn_vbl = 0;
   ui_begin();
-  struct list l = {.title = t, .count = song_playing ? M_ROWS - 1 : M_ROWS, .exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_MENU,
+  struct list l = {.title = t, .count = song_playing ? M_ROWS - 2 : M_ROWS, .exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_MENU,
                    .row = menu_row};
   for (;;) {
     unsigned k = list_run(&l), sel = menu_item(l.sel);
@@ -462,6 +463,14 @@ int playback_menu(const char *t, struct video_rec *rec) {
       rec_set_screen(rec, (unsigned)c);
       screen_mode = (unsigned)c;
       STATS->widescreen = (uint32_t)c;
+      volatile struct gbv_stats *s = STATS;
+      if (save_write()) s->saves_failed++; else s->saves_ok++;
+    }
+    /* 5.4: where the picture sits between its black bars (shown when the menu closes) */
+    if (sel == M_PICTURE && rec && (c = ui_pick("Picture", picture_names, 3, rec_picture(rec), SCR_CHOICE)) >= 0 && (unsigned)c != rec_picture(rec)) {
+      rec_set_picture(rec, (unsigned)c);
+      picture_pos = (unsigned)c;
+      STATS->picture_pos = (uint32_t)c;
       volatile struct gbv_stats *s = STATS;
       if (save_write()) s->saves_failed++; else s->saves_ok++;
     }

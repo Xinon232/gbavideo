@@ -1,6 +1,7 @@
 /* halimj, 2026. GPL-3.0-or-later.
  * The app's text on the mode 3 screen, after gbamp3's text.c: UTF-8 text in
- * the SuperFW 16 px font (Latin, Greek, Cyrillic), the 5x7 label font, and
+ * the SuperFW 16 px font (5.4: Latin, Greek, Cyrillic, Japanese, Chinese,
+ * Korean; Arabic in Ghoulam glyphs), the 5x7 label font, and
  * gbamp3 / GBAVocab accent folding for sorting names. */
 #ifndef GBV_FONT_H
 #define GBV_FONT_H
@@ -32,6 +33,15 @@ extern const uint8_t font_rows[3];
  * the small font has no such letter (non-Latin). */
 unsigned font_glyph(unsigned f, uint32_t c, uint16_t *cols);
 unsigned font_advance(unsigned f, uint32_t c);   /* (the same advance, without the columns) */
+/* Arabic (5.4, gbawiki's shaping): in[0, n) into out (at most max - 1 bytes
+ * and a 0) with each Arabic letter as its joined form or lam-alef ligature
+ * (AR_PUA + Ghoulam glyph), vowel marks left out, Arabic digits and
+ * punctuation as ASCII. Text without Arabic is copied. Returns the length. */
+#define AR_PUA 0xf000u
+unsigned ar_shape(const char *in, unsigned n, char *out, unsigned max);
+/* Code points of one line in screen order: runs of Arabic reversed, brackets
+ * mirrored. Returns 1 when there was Arabic. */
+unsigned visual_order(uint16_t *cp, unsigned n);
 /* Case- and accent-insensitive comparison (GBAVocab's folding). */
 int fold_compare(const char *a, const char *b);
 #endif

@@ -61,6 +61,7 @@ unsigned frame_mode = FRAME_AUTO;
 unsigned boost_level;
 unsigned seek_step_s = 10;
 unsigned screen_mode;              /* the video's SCREEN_* (subs.c: subtitles over the picture unless Original) */
+unsigned picture_pos;              /* 5.4: PICTURE_* of the video */
 static struct video_rec *vrec;    /* the video's record (bookmark, angle) */
 static const char *vtitle;
 static unsigned angle;
@@ -237,6 +238,8 @@ void play_settings(void) {
   boost_level = save.set.boost_on ? save.set.boost_level : 0;
   seek_step_s = seek_steps[save.set.seek_step];
   screen_mode = vrec ? rec_screen(vrec) : SCREEN_ORIGINAL;
+  picture_pos = vrec ? rec_picture(vrec) : PICTURE_MIDDLE;
+  STATS->picture_pos = picture_pos;
   STATS->seek_step = seek_step_s;
   STATS->boost_on = save.set.boost_on;
   STATS->lock_screen = save.set.lock_screen;
@@ -249,7 +252,21 @@ void play_settings(void) {
  * height stretching at most 1.25 times and cuts the rest at the sides.
  * Sideways (90 degrees) the picture's 240 columns fit the screen's 160 lines
  * (scale 1.5), whatever the mode. */
+/* 5.4: Top / Bottom moves a picture with black bars to the top or bottom of
+ * the screen as it is seen (one register: no cost). Upright only Original
+ * has bars, (160 - lines) / 2 on each side; sideways every mode, the page's
+ * 160 lines shown 1.5 times smaller across 240, 120 - lines / 3 pixels on
+ * each side: 180 - lines / 2 texture lines. */
+int picture_shift(unsigned lines, unsigned mode, unsigned a) {
+  if (picture_pos == PICTURE_MIDDLE || !lines || lines >= 160) return 0;
+  int sideways = a == ANGLE_RIGHT || a == ANGLE_LEFT;
+  if (!sideways && mode != SCREEN_ORIGINAL) return 0;
+  int d = sideways ? 180 - (int)lines / 2 : (160 - (int)lines) / 2;
+  return picture_pos == PICTURE_TOP ? d : -d;
+}
+
 void play_view(unsigned lines, unsigned mode, unsigned a) {
+  int sh = picture_shift(lines, mode, a);
   int k = 256;
   if (mode != SCREEN_ORIGINAL && lines && lines < 160) k = (int)((lines * 256u + 80u) / 160u);
   int kx = mode == SCREEN_ZOOM ? k : mode == SCREEN_STRETCH ? 256 : mode == SCREEN_FILL ? (k * 5 + 2) / 4 : k;
@@ -260,15 +277,16 @@ void play_view(unsigned lines, unsigned mode, unsigned a) {
   else if (a == ANGLE_LEFT) { pa = pd = 0; pb = -384; pc = 384; }
   /* (written only when they change: a write during the refresh restarts
    * the picture from the reference point for the lines still to come) */
-  static int cur[4] = {-1, -1, -1, -1};
-  if (cur[0] == pa && cur[1] == pb && cur[2] == pc && cur[3] == pd) return;
-  cur[0] = pa; cur[1] = pb; cur[2] = pc; cur[3] = pd;
+  static int cur[5] = {-1, -1, -1, -1, -1};
+  if (cur[0] == pa && cur[1] == pb && cur[2] == pc && cur[3] == pd && cur[4] == sh) return;
+  cur[0] = pa; cur[1] = pb; cur[2] = pc; cur[3] = pd; cur[4] = sh;
+  STATS->picture_shift = (uint32_t)sh;
   R16(REG_BG2PA) = (uint16_t)pa;
   R16(REG_BG2PB) = (uint16_t)pb;
   R16(REG_BG2PC) = (uint16_t)pc;
   R16(REG_BG2PD) = (uint16_t)pd;
   R32(REG_BG2X) = (uint32_t)((120 << 8) - (pa * 120 + pb * 80));
-  R32(REG_BG2Y) = (uint32_t)((80 << 8) - (pc * 120 + pd * 80));
+  R32(REG_BG2Y) = (uint32_t)((80 << 8) - (pc * 120 + pd * 80) + (sh << 8));
 }
 
 unsigned play_angle_now(void) { return angle; }

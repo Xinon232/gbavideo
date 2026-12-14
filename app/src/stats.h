@@ -64,19 +64,19 @@ struct gbv_stats {
   uint32_t sub_found, sub_enc, sub_builds, sub_build_cycles;         /* 960: timing lines found; encoding (SRT_*); index builds; cycles of the last */
   uint32_t sub_reads, sub_shown, sub_sprites, sub_tiles;             /* 976: .srt reads (callbacks); sprites shown; their count; tiles */
   uint32_t sub_changes, sub_late, sub_late_max, sub_cue;             /* 992: text changes; changes > 3 cs (two refreshes) after their time; most late (cs); first cue shown (0xFFFF none) */
-  uint32_t sub_count, sub_lines, sub_size_used, sub_shrunk;          /* 1008: cues shown; lines; size drawn; cues drawn smaller */
+  uint32_t sub_count, sub_lines, sub_size_used, sub_arabic;          /* 1008: cues shown; lines; size drawn (5.4: always Big); cues with Arabic shaped */
   uint32_t sub_cut, sub_inplace, sub_work_max, sub_t;                /* 1024: cues with lines left out; drawn in place; longest piece of work (cycles); subtitle time (cs) */
   uint32_t resyncs, links_saved, sub_timing, refills_lost;          /* 1040: stream started again after the menu used the ring; links saved; timing (cs); sound refills lost (interrupts off too long: samples skipped to stay in step) */
   uint32_t snd_packets, snd_cycles, snd_max, input_gap_max;         /* 1056: packets' sound decoded; their cycles; the most for one; most refreshes between two key reads */
   uint32_t flips, flip_line_max, pal_loads, pal_spills;              /* 1072: buffer swaps; latest scanline at a swap; palette loads; ones that ended outside the VBlank (a visible line drawn with part of the old palette) */
-  uint32_t speed16, speed4, speed64, speed1, speedj, speed_pad[3];  /* 1088: speed test ROM (KiB/s): 16 / 4 / 64 / 1 sectors at a time, 16 at random places */
+  uint32_t speed16, speed4, speed64, speed1, speedj, missing_glyphs, speed_pad[2];  /* 1088: speed test ROM (KiB/s): 16 / 4 / 64 / 1 sectors at a time, 16 at random places */
   uint32_t menu_key_vbl, menu_drawn_vbl, resync_vbls, resync_pics;   /* 1120: SELECT taken; the menu drawn; the last restart after the menu (refreshes); pictures it decoded */
   uint32_t resync_bytes, resync_max_vbls, menu_pad[2];               /* 1136: bytes it read; the longest restart; [0]: menu closed -> next picture shown (refreshes); [1]: menus left with the kept picture (4.0) */
   /* 5.0: songs (song.c) */
   uint32_t iwov, song_kind, song_rate, song_ms;                       /* 1152: IWRAM overlay loaded (iwov.h); 1 MP3 / 2 GAC; output rate; time on the clock (ms) */
   uint32_t song_total_ms, song_frames, song_cycles, song_cycles_max;  /* 1168: length (ms, 0: unknown yet); frames / blocks decoded; decoding cycles (sum; one frame's most) */
   uint32_t song_errors, song_arena, song_seek_ms, song_mp3_mode;      /* 1184: decoder errors (frames skipped); Helix memory used; the last seek's target; Helix output mode */
-  uint32_t out_stereo, snd_stereo, stereo_pad[2];                     /* 1200: 5.1: sound played in stereo (A left, B right); video packets with stereo sound decoded */
+  uint32_t out_stereo, snd_stereo, picture_pos, picture_shift;        /* 1200: 5.1: sound played in stereo (A left, B right); video packets with stereo sound decoded; 5.4: PICTURE_*; texture lines the picture is moved */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
 _Static_assert(sizeof(struct gbv_stats) == 1216, "stats layout");

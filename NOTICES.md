@@ -82,17 +82,24 @@ halimj grants the same additional permission for his files in
   glyphs derive from **UNSCII** by Viznut (the full variant: GPL; it
   includes public-domain Fixedsys Excelsior glyphs) and **GNU Unifont**
   (Roman Czyborra, Paul Hardy and contributors; GPL-2.0-or-later with the
-  GNU font embedding exception). The pack is gbamp3's Latin / Greek /
-  Cyrillic subset. `app/src/font.c` is gbamp3's text renderer for mode 3
+  GNU font embedding exception). 5.4: the whole pack (Latin, Greek,
+  Cyrillic, Japanese kana, CJK ideographs, Hangul), the same file as
+  gbawiki's. `app/src/font.c` is gbamp3's text renderer for mode 3
   with its 5x7 label font (halimj, GPL-3.0-or-later);
   `app/src/fold_table.h` is GBAVocab's accent-folding table (halimj,
   GPL-3.0). The app's look, its list widget, the sleep (BIOS Stop, START
   held 1 s, wake guard) and the two-copy save file follow gbamp3 and
   gbareader (halimj, GPL-3.0-or-later). gbaSD's `exfat_repair` and
   `alloc_hint` are used at start. The subtitles draw the same
-  SuperFW glyphs, at full size and "compact" (rows merged to 12), and the
-  5x7 font; `app/src/srt.c` holds the Windows-1250 / 1251 / 1252 to Unicode
+  SuperFW glyphs at full size (5.4: the only size); `app/src/srt.c` holds the Windows-1250 / 1251 / 1252 to Unicode
   tables (the public Unicode mappings of those code pages).
+- **Ghoulam Regular** Arabic pixel font by Imad AlFil / mloukhiyye, **CC BY
+  4.0** (https://mloukhiyye.itch.io/ghoulam-arabic-pixel-art-font-version-1):
+  `app/src/arabic_data.h` (its contextual forms and lam-alef ligatures, 11
+  pixels high, in gbawiki's column format; copied unchanged from gbawiki,
+  see `app/vendor/ghoulam/NOTICE.txt`). Arabic subtitles are shaped and
+  drawn right to left with it (5.4). This conversion is not endorsed by the
+  font's author.
 - **GBA Video Studio** (CompuMaxx, https://github.com/CompuMaxx/gba-video-studio,
   **GPL-3.0**). It showed that IMA ADPCM suits GBA video; the ADPCM decoder
   here (`app/src/gbv_audio.c`) is the standard IMA algorithm written anew.

@@ -399,7 +399,7 @@ static int lay(unsigned f, unsigned keep_lines) {
       while (p < end) {
         const char *e = p;
         while (e < end && *e != '\n') e++;
-        if (!wrap(p, e, cf, maxw)) { nlines = before; cf = FONT_MEDIUM; again = 1; break; }
+        if (!wrap(p, e, cf, maxw)) { nlines = before; cf = FONT_BIG; again = 1; break; }
         p = e + 1;
       }
     }
@@ -423,9 +423,14 @@ static int lay(unsigned f, unsigned keep_lines) {
   unsigned pl = vh->picture_height ? vh->picture_height : vh->height, bar;
   if (sideways) bar = 120 - pl / 3;
   else bar = screen_mode != SCREEN_ORIGINAL ? 0 : (160 - pl) / 2;
+  /* 5.4: the picture moved up (Top) or down (Bottom): one bar is larger */
+  int sh = picture_shift(vh->picture_height, screen_mode, angle), shp = sideways ? sh * 2 / 3 : sh;
+  unsigned bar_top = (unsigned)((int)bar - shp), bar_bot = (unsigned)((int)bar + shp);
+  if ((int)bar - shp < 0) bar_top = 0;
+  if ((int)bar + shp < 0) bar_bot = 0;
   int bx = ((int)SW - (int)W) / 2, by;
-  if ((vrec ? rec_sub_pos(vrec) : save.set.sub_pos) == SUB_TOP) by = H <= bar ? (int)(bar - H) / 2 : 2;
-  else by = H <= bar ? (int)SH - (int)bar + (int)(bar - H) / 2 : (int)SH - (int)H - 2;
+  if ((vrec ? rec_sub_pos(vrec) : save.set.sub_pos) == SUB_TOP) by = H <= bar_top ? (int)(bar_top - H) / 2 : 2;
+  else by = H <= bar_bot ? (int)SH - (int)bar_bot + (int)(bar_bot - H) / 2 : (int)SH - (int)H - 2;
   /* tiles with text (text orientation): each line's box with its bar / outline */
   for (unsigned j = 0; j < th8; j++) occ[j] = 0;
   for (unsigned i = 0; i < nlines; i++) {
@@ -480,17 +485,14 @@ static void layout(void) {
   SH = sideways ? 240 : 160;
   style = vrec ? rec_sub_style(vrec) : save.set.sub_style;
   nxt.semi = style == SUB_HALF;
-  unsigned f = vrec ? rec_sub_size(vrec) : save.set.sub_size, used = f;
-  int ok = 0;
-  for (int k = (int)f; k >= 0 && !ok; k--) { used = (unsigned)k; ok = lay((unsigned)k, 0); }
-  if (!ok) {                                     /* Small and still too much: the lines that fit */
+  /* 5.4: always the full SuperFW size (Small and Medium could not draw every script);
+     too much text: the lines that fit */
+  if (!lay(FONT_BIG, 0)) {
     for (unsigned keep = lines_all < MAX_LINES ? lines_all : MAX_LINES - 1; keep >= 1; keep--)
-      if (lay(FONT_SMALL, keep)) break;
-    used = FONT_SMALL;
+      if (lay(FONT_BIG, keep)) break;
     s->sub_cut++;
   }
-  s->sub_size_used = used;
-  if (used != f) s->sub_shrunk++;
+  s->sub_size_used = FONT_BIG;
   /* tiles: after the ones on screen, or before them, else in place once they are gone */
   unsigned ct0 = cur.shown ? cur.t0 : 0, cnt = cur.shown ? cur.nt : 0;
   if (!cnt) nxt.t0 = 0;
@@ -508,7 +510,15 @@ static void line_build(unsigned k, unsigned slot) {
   uint16_t *o = lcols[slot];
   unsigned x = 0, f = lines[k].font;
   const char *p = text + lines[k].start, *e = p + lines[k].len;
-  while (p < e && x + 96 <= LCOLS) {
+  static uint16_t vis[160];                     /* 5.4: a line with Arabic, in screen order */
+  unsigned nv = 0, rtl = 0;
+  for (const char *q = p; q < e; q++) if ((uint8_t)*q == 0xef || ((uint8_t)*q >= 0xd8 && (uint8_t)*q <= 0xdb)) { rtl = 1; break; }
+  if (rtl) {
+    while (p < e && nv < 160) { uint32_t c = next_fast(&p); if (!c) break; vis[nv++] = (uint16_t)(c > 0xffff ? 0xfffd : c); }
+    visual_order(vis, nv);
+    for (unsigned i = 0; i < nv && x + 96 <= LCOLS; i++) x += font_glyph(f, vis[i], o + x);
+  }
+  while (!rtl && p < e && x + 96 <= LCOLS) {
     uint32_t c = next_fast(&p);
     if (!c) break;
     x += font_glyph(f, c, o + x);               /* (straight into the line: no copy) */
@@ -658,6 +668,19 @@ static int render_piece(unsigned tj) {
   return 1;
 }
 
+/* 5.4: a cue with Arabic letters shaped in place (they grow from 2 to 3 bytes). */
+static unsigned shape_cue(char *t, unsigned n, unsigned max) {
+  unsigned i = 0;
+  while (i < n && !((uint8_t)t[i] >= 0xd8 && (uint8_t)t[i] <= 0xdb)) i++;
+  if (i == n) return n;
+  /* in place: the cue moved to the end of the free room, shaped back to its start */
+  unsigned room = max + 1;
+  memmove(t + room - n, t, n);
+  unsigned m = ar_shape(t + room - n, n, t, room);
+  STATS->sub_arabic++;
+  return m;
+}
+
 /* ---- the work, a piece at a time ---- */
 static void note(uint32_t *est, uint32_t c) {
   *est = c > *est ? c : *est - (*est >> 5);
@@ -674,6 +697,7 @@ static int step(uint32_t budget, int force) {
       cue_at_text[progress] = tlen;
       if ((unsigned)tlen + 2u < TEXT_MAX) {
         unsigned n = (subs_rom ? srt_text_rom : srt_text)(&src, enc, srt_offset(cue_at(nxt.cues[progress])), text + tlen, TEXT_MAX - tlen - 1);
+        n = shape_cue(text + tlen, n, TEXT_MAX - tlen - 1);   /* 5.4: Arabic */
         tlen = (uint16_t)(tlen + n);
         text[tlen++] = '\n';
       }

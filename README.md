@@ -1,4 +1,4 @@
-# gbavideo 5.3
+# gbavideo 5.4
 
 halimj.itch.io
 
@@ -17,7 +17,8 @@ with the same keys, menu and settings (5.0, stereo 5.1).
 - Seeking by 1 s to 30 min, pause, Volume Boost, a lock with the screen off
   (sound only) or on, sleep.
 - `.srt` subtitles read from the card as they are (UTF-8, UTF-16, Windows
-  code pages; Latin, Greek, Cyrillic), in three sizes and styles, at the top
+  code pages; Latin, Greek, Cyrillic, Chinese, Japanese, Korean and Arabic),
+  in three styles, at the top
   or bottom, with a timing offset; any `.srt` on the card can be linked.
 - Four screen angles (normal, sideways both ways, upside down); widescreen
   videos with their bars, zoomed, stretched or filled (per video); default
@@ -119,7 +120,7 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 5.3, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
+gbavideo 5.4, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
 with an additional permission for linking with the Helix MP3 decoder,
 without any warranty. The video codec is Ausar's GBA Video Player
 (GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); the

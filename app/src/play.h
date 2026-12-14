@@ -10,6 +10,9 @@ extern unsigned frame_mode;      /* Frame rate: Full / Half / Auto (default Auto
 extern unsigned boost_level;     /* Volume Boost level 0..3 (0 while Volume Boost is off) */
 extern unsigned seek_step_s;     /* seek step in seconds (default 10) */
 extern unsigned screen_mode;    /* 3.0: the video's screen mode (SCREEN_*, save.h) */
+extern unsigned picture_pos;    /* 5.4: PICTURE_* (save.h): the picture between its black bars */
+/* 5.4: how far a picture of these lines is moved for picture_pos (texture lines; 0 Middle or no bars) */
+int picture_shift(unsigned lines, unsigned mode, unsigned angle);
 /* The settings (save.h) into the player's variables. */
 void play_settings(void);
 /* BG2: the picture lines fill the screen's height (zoom) or 1:1, turned by

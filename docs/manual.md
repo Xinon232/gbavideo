@@ -1,4 +1,4 @@
-# gbavideo 5.3
+# gbavideo 5.4
 
 ## Instruction manual
 
@@ -74,7 +74,8 @@ The list shows the folders of `/gbavideo` first (with a folder icon), then
 the videos and songs, both in alphabetical order; `.gbvideo`, `.mp3` and
 `.gac` are left out of the names.
 A long name scrolls in the selected row. A video with a bookmark shows the
-bookmark's time in grey at the right. Greek and Cyrillic names are shown.
+bookmark's time in grey at the right. Names in any script the font has (Latin, Greek, Cyrillic, Chinese,
+Japanese, Korean, Arabic) are shown.
 
 | Key | Action |
 |---|---|
@@ -245,6 +246,11 @@ video's name). Up / Down choose, A opens a row, B or SELECT closes the menu
   converted at 240x160 with the bars in the picture) looks the same in
   every mode. Saved for the video. With Zoom, Stretch or Fill the subtitles
   lie over the picture.
+- **Picture** (this video): where a video with black bars sits: *Middle*
+  (default, a bar above and below), *Top* (one bar, at the bottom) or
+  *Bottom* (one bar, at the top). The subtitles go into the bar. Applies
+  with Screen *Original* and to the sideways angles, where the picture
+  has bars at the sides of the GBA's long edge. Saved for the video.
 - **Subtitles** (this video): On / Off, opens the Subtitles page (below).
 - **Seeking** (all files): the seek step, *1 s*, *10 s*, *1 min*, *5 min*,
   *10 min* or *30 min*.
@@ -259,6 +265,7 @@ tick; A ticks another value and the list stays open, B goes back.
 screens-playing.png 4 The SELECT menu
 screens-playing.png 5 Angle
 screens-playing.png 20 Screen (this video)
+screens-playing.png 21 Picture (this video)
 screens-playing.png 6 Seek step (all files)
 screens-playing.png 8 90° right, paused
 screens-playing.png 12 90° left
@@ -271,21 +278,25 @@ gbavideo reads `.srt` files straight from the card, as they are: UTF-8 (with
 or without a BOM), UTF-16, Windows-1252 (Western), Windows-1250 (Central
 European) and Windows-1251 (Cyrillic), found by their letters. Tags such as
 `<i>` or `{\an8}` are left out; broken files (missing numbers, odd blank
-lines, overlapping cues) are read as well as they can be. Latin, Greek and
-Cyrillic letters are shown; letters the font lacks show as "?". A file's
+lines, overlapping cues) are read as well as they can be. Latin, Greek,
+Cyrillic, Chinese, Japanese and Korean letters are shown, and Arabic is
+joined and written right to left (with Persian and Urdu letters); letters
+the font lacks show as "?". A file's
 first 3200 cues are used (a film has 1000 to 1800).
 
-The text is white, centred and wrapped at the edge of the screen (nothing
-is cut off); it turns with the angle. At the bottom of a widescreen video it
-sits in the black bar when it fits.
+The text is white, centred and wrapped at the edge of the screen, always
+in the full-size font; a cue too long for the screen keeps the lines that
+fit. It turns with the angle. In a widescreen video it sits in the black
+bar when it fits (see Picture above to make one big bar).
 
 ```screens
-screens-subtitles.png 0 Medium, Border (default)
-screens-subtitles.png 2 Big, Bars
-screens-subtitles.png 3 Small, Border
+screens-subtitles.png 0 Border (default)
+screens-subtitles.png 2 Bars
 screens-subtitles.png 4 Half-transparent bars, Top
+screens-subtitles.png 5 Greek, Cyrillic, Japanese, Arabic
 screens-subtitles.png 6 90° right
 screens-subtitles.png 8 16:9 video: in the black bar
+screens-subtitles.png 9 Picture Top: one big bar
 ```
 
 ### The Subtitles page
@@ -299,21 +310,19 @@ menu.
   name shows at the right, "(none)" when there is none).
 - **Timing (this video)**: the offset now; *Timing +1 s*, *-1 s*,
   *+100 ms*, *-100 ms* change it. "+" shows the subtitles later, "−" earlier.
-- **Size** (this video): *Small* (a small, thin font; Latin letters only:
-  other text is drawn in Medium), *Medium* (default), *Big*. A cue too
-  large for the screen is drawn one size smaller.
+  *Reset timing* sets it back to 0.
 - **Position** (this video): *Top* or *Bottom* (default).
 - **Style** (this video): *Border* (a black outline, default), *Bars*
   (black bars behind the lines), *Half-transparent bars*.
 
-Size, position and style are saved for the video; a new video starts with
+Position and style are saved for the video; a new video starts with
 those of Settings > Change default settings.
 
 ```screens
-screens-subtitles.png 9 The menu with Subtitles On
-screens-subtitles.png 10 The Subtitles page
-screens-subtitles.png 11 Timing changed
-screens-subtitles.png 18 Subtitles Off: the rest grey
+screens-subtitles.png 10 The menu with Subtitles On
+screens-subtitles.png 11 The Subtitles page
+screens-subtitles.png 12 Timing changed
+screens-subtitles.png 19 Subtitles Off: the rest grey
 ```
 
 ### Import Subtitles
@@ -328,9 +337,9 @@ After the menu a message says when subtitles are on but there is no file,
 the file has no cues, or it cannot be read.
 
 ```screens
-screens-subtitles.png 14 Import: the card's root
-screens-subtitles.png 16 Folders and .srt files only
-screens-subtitles.png 17 Linked
+screens-subtitles.png 15 Import: the card's root
+screens-subtitles.png 17 Folders and .srt files only
+screens-subtitles.png 18 Linked
 ```
 
 ## Settings
@@ -345,7 +354,7 @@ leave.
 | Frame rate | Full, Half, **Auto** | Below |
 | Volume Boost | **Off**, On | Up / Down change the sound level during playback when On |
 | Change default settings | | Below |
-| About | | Six pages: version, keys, licence, credits; Left / Right turn the pages, B goes back |
+| About | | Seven pages: version, keys, licence, credits; Left / Right turn the pages, B goes back |
 
 The seek step is chosen in the SELECT menu during playback (*Seeking*).
 
@@ -354,7 +363,7 @@ screens-settings.png 0 Settings
 screens-settings.png 1 Frame rate
 screens-settings.png 2 Change default settings
 screens-settings.png 3 Screen (new videos)
-screens-settings.png 4 About (page 1 of 6)
+screens-settings.png 4 About (page 1 of 7)
 ```
 
 **Frame rate.** A video converted with *skippable frames* (the converter's
@@ -372,8 +381,8 @@ in the SELECT menu):
 |---|---|
 | Angle | **Normal**, 90° right, 90° left, Upside down |
 | Screen | **Original**, Zoom, Stretch, Fill |
+| Picture | **Middle**, Top, Bottom |
 | Subtitles | **On**, Off |
-| Subtitle size | Small, **Medium**, Big |
 | Subtitle position | Top, **Bottom** |
 | Subtitle style | **Border**, Bars, Half-transparent bars |
 | Reset to default | sets all of them back to the defaults (bold) |
