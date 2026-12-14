@@ -1,4 +1,4 @@
-# gbavideo 5.1
+# gbavideo 5.3
 
 ## Instruction manual
 
@@ -78,7 +78,7 @@ bookmark's time in grey at the right. Greek and Cyrillic names are shown.
 
 | Key | Action |
 |---|---|
-| Up / Down | choose (hold: repeats) |
+| Up / Down | choose (hold: repeats; past the last row, back to the first) |
 | Left / Right | a page up / down |
 | A | open the folder / play the video |
 | B | up one folder |
@@ -253,7 +253,7 @@ Rows marked "(all files)" change a setting that every video and song uses; the
 others belong to this video and are saved for it. A video played for the
 first time starts with the default settings (Settings > Change default
 settings). A choice list marks the current value with a
-tick; A chooses, B leaves it unchanged.
+tick; A ticks another value and the list stays open, B goes back.
 
 ```screens
 screens-playing.png 4 The SELECT menu

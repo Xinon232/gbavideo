@@ -46,6 +46,8 @@ void ui_header(const char *title, const char *right);
 void ui_message(const char *title, const char *lines);   /* a screen of text lines */
 /* A choice list (title, options, current one checked): the new choice, or -1 (B). */
 int ui_choose(const char *title, const char *const *opts, unsigned n, unsigned cur, unsigned screen);
+/* A setting's choice list (gbareader style): A ticks, the list stays open, B leaves: the new choice, or -1 (unchanged). */
+int ui_pick(const char *title, const char *const *opts, unsigned n, unsigned cur, unsigned screen);
 /* Pages of 9 lines each ('#' starts a grey subheading); Left / Right turn, B ends. */
 void ui_pages(const char *const *titles, const char *const (*lines)[9], unsigned pages, unsigned screen);
 /* Stop the GBA until START is held 1 s (gbamp3's sleep): screen, sound and

@@ -10,7 +10,7 @@
 #include "stats.h"
 
 #define LIST_DELAY 24u     /* Up / Down held: repeats after 0.4 s, */
-#define LIST_REPEAT 5u     /* then every 5 frames */
+#define LIST_REPEAT 8u     /* then every 8 frames (as gbavocab); a fresh press past either end wraps, holding stops there */
 #define BG_PAL ((volatile uint16_t *)0x05000000u)
 
 static void wait_frame(void) {
@@ -173,6 +173,7 @@ void list_draw(struct list *l) {
 }
 
 /* Moves the selection by d rows (skipping rows that cannot be selected). */
+static void go(struct list *l, unsigned i);
 static int move(struct list *l, int d) {
   int i = (int)l->sel, last = -1;                 /* (a page stops at the first / last row) */
   for (;;) {
@@ -186,7 +187,19 @@ static int move(struct list *l, int d) {
     }
   }
   if (last < 0) return 0;
-  i = last;
+  go(l, (unsigned)last);
+  return 1;
+}
+
+/* Up on the first row / Down on the last (a fresh press): the last / first selectable row */
+static void wrap(struct list *l, int d) {
+  for (unsigned k = 0; k < l->count; k++) {
+    unsigned i = d > 0 ? k : l->count - 1 - k;
+    if (selectable(l, i)) { if (i != l->sel) go(l, i); return; }
+  }
+}
+
+static void go(struct list *l, unsigned i) {
   unsigned old = l->sel, otop = l->top;
   l->sel = (unsigned)i;
   if (l->sel < l->top) l->top = l->sel;
@@ -201,7 +214,6 @@ static int move(struct list *l, int d) {
   mq_wait = 60;
   mq_hold = 0;
   stats_list(l);
-  return 1;
 }
 
 static void marquee(struct list *l) {
@@ -227,9 +239,10 @@ static void marquee(struct list *l) {
   draw_row(l, l->sel, (unsigned)mq_off);
 }
 
+static unsigned lr_nodraw;                        /* ui_pick: carry on in the list as it is on screen */
 unsigned list_run(struct list *l) {
   input_reset();                                  /* keys held from before are not presses; those during the drawing are */
-  list_draw(l);
+  if (lr_nodraw) lr_nodraw = 0; else list_draw(l);
   uint32_t rep[2] = {0, 0};
   for (;;) {
     wait_frame();
@@ -243,7 +256,7 @@ unsigned list_run(struct list *l) {
       int step = 0;
       if (p & key) { step = 1; rep[j] = vblank_count + LIST_DELAY; }
       else if ((h & key) && (int32_t)(vblank_count - rep[j]) >= 0) { step = 1; rep[j] = vblank_count + LIST_REPEAT; }
-      if (step) move(l, j ? 1 : -1);
+      if (step && !move(l, j ? 1 : -1) && (p & key)) wrap(l, j ? 1 : -1);
     }
     if (p & KEY_RIGHT) move(l, ROWS);
     if (p & KEY_LEFT) move(l, -(int)ROWS);
@@ -266,6 +279,25 @@ int ui_choose(const char *title, const char *const *opts, unsigned n, unsigned c
   struct list l = {.title = title, .count = n, .sel = cur, .exits = KEY_A | KEY_B, .screen = screen, .row = choice_row};
   unsigned k = list_run(&l);
   return k == KEY_A ? (int)l.sel : -1;
+}
+
+/* A setting's choice list as in gbareader: A ticks the option and the list stays open; B leaves.
+ * The ticked option, or -1 when it is the one it was. */
+int ui_pick(const char *title, const char *const *opts, unsigned n, unsigned cur, unsigned screen) {
+  ch_opts = opts;
+  ch_cur = cur;
+  struct list l = {.title = title, .count = n, .sel = cur, .exits = KEY_A | KEY_B, .screen = screen, .row = choice_row};
+  for (;;) {
+    unsigned k = list_run(&l);
+    if (k != KEY_A) break;
+    unsigned old = ch_cur;
+    ch_cur = l.sel;
+    if (old >= l.top && old < l.top + ROWS) draw_row(&l, old, 0);
+    draw_row(&l, ch_cur, 0);
+    stats_list(&l);
+    lr_nodraw = 1;
+  }
+  return ch_cur != cur ? (int)ch_cur : -1;
 }
 
 void ui_message(const char *title, const char *lines) {

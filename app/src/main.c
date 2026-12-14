@@ -38,7 +38,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "5.1"
+#define VERSION "5.3"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -217,12 +217,12 @@ static void defaults_screen(void) {
     if (k != KEY_A) break;
     int c;
     switch (l.sel) {
-    case D_ANGLE: if ((c = ui_choose("Angle (new videos)", angle_names, 4, s->def_angle & 3, SCR_CHOICE)) >= 0) s->def_angle = (uint8_t)c; break;
-    case D_SCREEN: if ((c = ui_choose("Screen (new videos)", screen_names, 4, s->widescreen & 3, SCR_CHOICE)) >= 0) s->widescreen = (uint8_t)c; break;
+    case D_ANGLE: if ((c = ui_pick("Angle (new videos)", angle_names, 4, s->def_angle & 3, SCR_CHOICE)) >= 0) s->def_angle = (uint8_t)c; break;
+    case D_SCREEN: if ((c = ui_pick("Screen (new videos)", screen_names, 4, s->widescreen & 3, SCR_CHOICE)) >= 0) s->widescreen = (uint8_t)c; break;
     case D_SUBS: s->def_sub_off ^= 1; break;
-    case D_SIZE: if ((c = ui_choose("Subtitle size (new videos)", sub_size_names, 3, s->sub_size, SCR_CHOICE)) >= 0) s->sub_size = (uint8_t)c; break;
-    case D_POS: if ((c = ui_choose("Subtitle position (new videos)", sub_pos_names, 2, s->sub_pos, SCR_CHOICE)) >= 0) s->sub_pos = (uint8_t)c; break;
-    case D_STYLE: if ((c = ui_choose("Subtitle style (new videos)", sub_style_names, 3, s->sub_style, SCR_CHOICE)) >= 0) s->sub_style = (uint8_t)c; break;
+    case D_SIZE: if ((c = ui_pick("Subtitle size (new videos)", sub_size_names, 3, s->sub_size, SCR_CHOICE)) >= 0) s->sub_size = (uint8_t)c; break;
+    case D_POS: if ((c = ui_pick("Subtitle position (new videos)", sub_pos_names, 2, s->sub_pos, SCR_CHOICE)) >= 0) s->sub_pos = (uint8_t)c; break;
+    case D_STYLE: if ((c = ui_pick("Subtitle style (new videos)", sub_style_names, 3, s->sub_style, SCR_CHOICE)) >= 0) s->sub_style = (uint8_t)c; break;
     default:
       s->def_angle = ANGLE_NORMAL; s->widescreen = SCREEN_ORIGINAL; s->def_sub_off = 0;
       s->sub_size = SUB_MEDIUM; s->sub_pos = SUB_BOTTOM; s->sub_style = SUB_BORDER;
@@ -262,7 +262,7 @@ static void settings_screen(void) {
     int c;
     switch (l.sel) {
     case SET_LOCK: s->lock_screen ^= 1; break;
-    case SET_RATE: if ((c = ui_choose("Frame rate", rate_names, 3, s->frame_mode, SCR_CHOICE)) >= 0) s->frame_mode = (uint8_t)c; break;
+    case SET_RATE: if ((c = ui_pick("Frame rate", rate_names, 3, s->frame_mode, SCR_CHOICE)) >= 0) s->frame_mode = (uint8_t)c; break;
     case SET_BOOST: s->boost_on ^= 1; s->boost_level = 0; break;
     case SET_DEFAULTS: defaults_screen(); break;
     case SET_ABOUT: ui_pages(about_titles, about_lines, 7, SCR_ABOUT); break;
@@ -426,9 +426,9 @@ static void subs_page(struct video_rec *rec) {
       break;
     }
     /* 3.0: the look of this video's subtitles */
-    case S_SIZE: if ((c = ui_choose("Size", sub_size_names, 3, rec_sub_size(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, (unsigned)c, rec_sub_pos(rec), rec_sub_style(rec)); break;
-    case S_POS: if ((c = ui_choose("Position", sub_pos_names, 2, rec_sub_pos(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), (unsigned)c, rec_sub_style(rec)); break;
-    case S_STYLE: if ((c = ui_choose("Style", sub_style_names, 3, rec_sub_style(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), rec_sub_pos(rec), (unsigned)c); break;
+    case S_SIZE: if ((c = ui_pick("Size", sub_size_names, 3, rec_sub_size(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, (unsigned)c, rec_sub_pos(rec), rec_sub_style(rec)); break;
+    case S_POS: if ((c = ui_pick("Position", sub_pos_names, 2, rec_sub_pos(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), (unsigned)c, rec_sub_style(rec)); break;
+    case S_STYLE: if ((c = ui_pick("Style", sub_style_names, 3, rec_sub_style(rec), SCR_CHOICE)) >= 0) rec_set_look(rec, rec_sub_size(rec), rec_sub_pos(rec), (unsigned)c); break;
     default: break;
     }
   }
@@ -451,14 +451,14 @@ int playback_menu(const char *t, struct video_rec *rec) {
     if (sel == M_SAVE) return MENU_LIST_SAVE;
     if (sel == M_NOSAVE) return MENU_LIST_NOSAVE;
     int c;
-    if (sel == M_ANGLE && rec && (c = ui_choose("Angle", angle_names, 4, rec_angle(rec), SCR_ANGLE)) >= 0 && (unsigned)c != rec_angle(rec)) {
+    if (sel == M_ANGLE && rec && (c = ui_pick("Angle", angle_names, 4, rec_angle(rec), SCR_ANGLE)) >= 0 && (unsigned)c != rec_angle(rec)) {
       rec_set_angle(rec, (unsigned)c);
       play_angle((unsigned)c);
       volatile struct gbv_stats *s = STATS;
       if (save_write()) s->saves_failed++; else s->saves_ok++;
     }
     /* 3.0: the screen mode of this video (shown when the menu closes) */
-    if (sel == M_SCREEN && rec && (c = ui_choose("Screen", screen_names, 4, rec_screen(rec), SCR_CHOICE)) >= 0 && (unsigned)c != rec_screen(rec)) {
+    if (sel == M_SCREEN && rec && (c = ui_pick("Screen", screen_names, 4, rec_screen(rec), SCR_CHOICE)) >= 0 && (unsigned)c != rec_screen(rec)) {
       rec_set_screen(rec, (unsigned)c);
       screen_mode = (unsigned)c;
       STATS->widescreen = (uint32_t)c;
@@ -466,7 +466,7 @@ int playback_menu(const char *t, struct video_rec *rec) {
       if (save_write()) s->saves_failed++; else s->saves_ok++;
     }
     if (sel == M_SUBS && rec) subs_page(rec);
-    if (sel == M_SEEK && (c = ui_choose("Seek step (all files)", step_names, 6, save.set.seek_step, SCR_SEEK)) >= 0) {
+    if (sel == M_SEEK && (c = ui_pick("Seek step (all files)", step_names, 6, save.set.seek_step, SCR_SEEK)) >= 0) {
       save.set.seek_step = (uint8_t)c;
       play_settings();
     }

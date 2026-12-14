@@ -1,4 +1,4 @@
-# gbavideo 5.1
+# gbavideo 5.3
 
 halimj.itch.io
 
@@ -119,7 +119,7 @@ The converter packages (with FFmpeg built from source):
 
 ## Licence
 
-gbavideo 5.1, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
+gbavideo 5.3, © 2026 halimj, GPL-3.0-or-later ([`LICENSE`](LICENSE))
 with an additional permission for linking with the Helix MP3 decoder,
 without any warranty. The video codec is Ausar's GBA Video Player
 (GPL-3.0), the converter's window follows GBA Video Studio (GPL-3.0); the
