@@ -1,3 +1,23 @@
+# GBA Converter 6.0
+
+The GBA Video Converter and gbamp3's GAC Converter in one program.
+
+- **Two pages, chosen at the top: Audio and Video.** Audio is gbamp3's
+  GAC Converter: music → .gac songs (44.151 kHz recommended, or 32.768 kHz;
+  stereo or mono), or .gac → MP3; songs and whole folders (with or without
+  subfolders); replace, next to the originals or into a folder; FFmpeg and
+  MP3 quality under Advanced; Stop after the current songs / Cancel now.
+  Video is the video converter as before. Music dropped on the window goes
+  to the Audio page, videos to the Video page; .gac files turn the Audio page
+  to GAC → MP3. Songs now convert at 44.151 kHz by default (5.x: 32.768 kHz
+  only) and several at once.
+- **Less hiss in songs** (gbamp3's encoder 3.6: finer steps on busy music,
+  at both rates and in mono; files about 8% larger). The sound inside
+  .gbvideo files is unchanged.
+- The encoder's native helper is now in the package (songs convert several
+  times faster).
+- Smaller window (860×580) and smaller pictures.
+
 # gbavideo 5.5
 
 Based on 5.4.

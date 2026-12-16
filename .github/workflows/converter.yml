@@ -79,6 +79,11 @@ jobs:
         run: python -m pip install -r converter/packaging/requirements-build.txt
       - name: FFmpeg from source (LGPL; the program and its source archive)
         run: python converter/packaging/ffmpeg/build_ffmpeg.py --out dist/ffmpeg
+      - name: MSVC for the GAC encoder's native helper (6.0; after the FFmpeg build)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
       - name: Converter tests from source with that FFmpeg (window headless, command line, cancel, missing ffmpeg)
         if: hashFiles('tests/test_converter.py') != ''
         env:

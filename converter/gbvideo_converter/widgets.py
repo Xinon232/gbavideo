@@ -118,7 +118,7 @@ class Picture(QLabel):
         self.smooth = smooth
         self.image = None
         self.setAlignment(Qt.AlignCenter)
-        self.setMinimumSize(240, 160)
+        self.setMinimumSize(180, 120)
         sp = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         sp.setHeightForWidth(True)
         self.setSizePolicy(sp)

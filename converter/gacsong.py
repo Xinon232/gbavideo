@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""halimj, 2026. GPL-3.0-or-later with the additional permission described in NOTICES.md (linking with the Helix MP3 decoder). MP3 -> GAC v4 (independently restartable 1024-byte blocks).
+"""halimj, 2026. GPL-3.0-or-later. (gbavideo 6.0: gbamp3's tools/gbacache.py; one addition: a video file named on its own, e.g. sound only in an .mp4, converts too.) MP3 -> GAC v4 (independently restartable 1024-byte blocks).
 Requires Python 3.11+, numpy and ffmpeg (PATH, next to this program, or --ffmpeg).
 Existing .gac files are skipped unless --overwrite; MP3s are deleted only with
 --replace, and only after their GAC has been written and verified.
@@ -12,6 +12,7 @@ BLOCK=gac4.BLOCK
 RATES=(32768,44151)
 # Music files converted to GAC (everything FFmpeg decodes; 3.4: not only MP3)
 MUSIC_EXT=('.mp3','.flac','.wav','.ogg','.oga','.opus','.m4a','.aac','.wma','.aif','.aiff','.mka','.ape','.wv','.mp2','.ac3')
+SOUND_EXT=('.mp4','.m4v','.mkv','.webm','.mov','.avi','.mpg','.mpeg','.ts','.wmv','.flv','.3gp')   # (gbavideo: files named one by one)
 ART_BYTES=(8192,2048)   # 64x64 covers (gbamp3 v1.8+); 32x32 from earlier converters
 MAX_TOTAL=0x7fffffff    # frames per file the player accepts (player/src/gac4.c gac_header)
 Cancelled=gac4.Cancelled
@@ -702,7 +703,7 @@ def collect(inputs,recursive=False,output_dir=None,direction='mp3_to_gac'):
             for p in found:
                 rel=p.relative_to(path).with_suffix(target_ext)
                 pairs.append((p,(pathlib.Path(output_dir)/path.name/rel) if output_dir else p.with_suffix(target_ext)))
-        elif path.suffix.lower() in source_ext:
+        elif path.suffix.lower() in source_ext or (direction=='mp3_to_gac' and path.suffix.lower() in SOUND_EXT):
             pairs.append((path,(pathlib.Path(output_dir)/(path.stem+target_ext)) if output_dir else path.with_suffix(target_ext)))
     out=[]
     for a,b in pairs:
@@ -743,7 +744,8 @@ def _batch_one(index,direction,src,dst,ffmpeg,options):
     try:
         if direction=='mp3_to_gac':
             note=convert(src,dst,ffmpeg,options['rate'],**_cover_kw(options),channels=options['channels'],
-                         overwrite=options['overwrite'],replace=options['replace'],progress=progress,cancel=cancel)
+                         overwrite=options['overwrite'],replace=options['replace'],progress=progress,cancel=cancel,
+                         normalize=options.get('normalize',True))
         else:
             note=reverse_convert(src,dst,ffmpeg,quality=options.get('quality',0),channels=None,overwrite=options['overwrite'],
                                  replace=options['replace'],progress=progress,cancel=cancel)
@@ -837,9 +839,10 @@ def main():
     ap.add_argument('-o','--output-dir',type=pathlib.Path,help='default: next to each MP3 (folder structure is kept below given folders)')
     ap.add_argument('--replace',action='store_true',help='delete each MP3 after its GAC has been written and verified')
     ap.add_argument('--overwrite',action='store_true',help='replace existing .gac files (default: skip them)')
-    ap.add_argument('--rate',type=int,default=32768,choices=RATES,help=(
-        'samples/s/channel: 32768 (default) or 44151. 44151 is nominal: GBA timer '
+    ap.add_argument('--rate',type=int,default=44151,choices=RATES,help=(
+        'samples/s/channel: 44151 (default, recommended) or 32768. 44151 is nominal: GBA timer '
         '380 plays 44150.568421 Hz (9.775 ppm slower).'))
+    ap.add_argument('--no-normalize',action='store_true',help='keep each song\'s loudness exactly (default: quiet songs are raised, so they hiss less on the GBA)')
     ap.add_argument('--mono',action='store_true',help='store one mid channel: about 30%% smaller than stereo GAC; plays mono')
     ap.add_argument('--cover',type=pathlib.Path,help='album image (or MP3 with embedded cover), preconverted to 64x64; default: the input MP3\'s own embedded picture, if any')
     ap.add_argument('--ffmpeg',default=os.environ.get('FFMPEG','ffmpeg'))
@@ -856,7 +859,7 @@ def main():
     jobs=default_jobs(len(pairs)) if args.jobs<=0 else min(args.jobs,len(pairs))
     if jobs>1:
         # Several songs at the same time (converter 3.3): the same bytes as one after another.
-        options=dict(rate=args.rate,cover=args.cover,channels=1 if args.mono else 2,overwrite=args.overwrite,replace=args.replace)
+        options=dict(rate=args.rate,cover=args.cover,channels=1 if args.mono else 2,overwrite=args.overwrite,replace=args.replace,normalize=not args.no_normalize)
         frac={}; state=dict(done=0,failed=False)
         def line():
             if show:

@@ -20,7 +20,7 @@ where they reduce the error most). Block histories are the source signal's own
 samples, so blocks encode independently and in parallel.
 """
 import numpy as np
-try:                         # (gbavideo: copied from gbamp3's tools/gac4.py; gbamp3's optional native helper is not bundled)
+try:                         # (gbavideo: the native helper is optional here)
     import gac_native as _native
 except ImportError:
     class _native:           # noqa: N801
@@ -210,9 +210,13 @@ class Params:
     no quality setting). Chosen on a 21-item corpus so that SNR, segmental
     SNR and A-weighted SNR after the 8-bit output stage average at least v3's
     (GAC_FORMAT.md, decision record)."""
-    lam = 9000.0                    # squared error per bit
+    lam = 6000.0                    # squared error per bit (3.6: 9000 before)
     deadzone = 0.2                  # rounding offset toward zero
-    offsets = (-6, -4, -2, 0, 2, 4, 6)  # step indices tried around the open-loop estimate
+    # Step indices tried around the open-loop estimate. 3.6: down to -20 (finer
+    # steps); the estimate is often too coarse on busy music, which hissed up to
+    # 10 dB above the 8-bit output's own noise. GBA decode on dense 44151 Hz
+    # stereo music: 69.4% of the CPU (budget 70%).
+    offsets = tuple(range(-20, 5, 2))
     floor = 14                      # smallest step index (coding noise far under the 8-bit output)
     side_weight = 2.0               # a side sample spans two frames and enters L and R
     lookahead = 2048                # frames of source analysed for a block's LPC
@@ -221,8 +225,23 @@ class Params:
 
 class MonoParams(Params):
     """Mono layout (mid only)."""
+    lam = 10000.0                   # 3.6: 15000 and floor 20 before
+    floor = 14
+
+
+class Params35(Params):
+    """Converter 3.5's stereo tuning (the frozen golden tests use it)."""
+    lam = 9000.0
+    offsets = (-6, -4, -2, 0, 2, 4, 6)
+
+
+class MonoParams35(Params35):
     lam = 15000.0
     floor = 20
+
+
+def legacy_params(channels):
+    return MonoParams35() if channels == 1 else Params35()
 
 
 # ---------------------------------------------------------------- encoder ---
@@ -255,8 +274,7 @@ def _choose(x, hist, orders=(1, 2, 4, 6, 8)):
     """LPC order, reflection coefficient bytes and Q12 coefficients for one
     stream from a look-ahead window x (hist: MAX_ORDER samples before it,
     newest first), judged by the open-loop residual with the stored
-    coefficients; a tap costs 3 header bytes. (gbavideo: the orders to
-    choose from are a parameter.)"""
+    coefficients; a tap costs 3 header bytes."""
     n = len(x)
     full = np.concatenate([hist[::-1].astype(np.float64), x.astype(np.float64)])
     ks = _reflection(x, MAX_ORDER)
@@ -289,6 +307,11 @@ def _header_bits(idx, cur, tab):
 
 
 _STEPS = np.array(STEP, np.float64)
+# Code lengths of the residual tables for the C choice (gac_native.c): 4 x 256.
+_LEN_TAB = np.zeros((TABLES, 256), np.int64)
+for _t in range(TABLES):
+    _LEN_TAB[_t, :len(_LEN[_t])] = _LEN[_t]
+_LEN_TAB = np.ascontiguousarray(_LEN_TAB.reshape(-1))
 
 
 def _subblocks(t, src, h, c, cur, first, weight, params, native=True):
@@ -319,8 +342,15 @@ def _subblocks(t, src, h, c, cur, first, weight, params, native=True):
     tf = t.astype(np.float64)
     dz = 0.5 - params.deadzone
     if native and native_available():
-        _native.inner(tf, c, step, dz, hk, qk)
-    else:
+        # Converter 3.3: the whole choice in C (same result as below).
+        k, tab, nbits = _native.choose(tf, c, step, idx, cur, dz, hk, qk, weight, params.lam, _LEN_TAB, _HLEN)
+        r = np.arange(N)
+        qi = qk[r, k].astype(np.int64)
+        x = hk[r, k, MAX_ORDER:].astype(np.int64)
+        fidx = np.where(np.any(qi, 1), idx[r, k], 0)
+        newh = np.concatenate([x[:, ::-1], h], 1)[:, :MAX_ORDER]
+        return fidx, tab, qi, x, nbits, cur, newh
+    if True:
         for j in range(SUB):
             acc = np.einsum('nkt,nkt->nk', hk[:, :, j:j + MAX_ORDER], np.broadcast_to(cr, (N, K, MAX_ORDER))) + 2048
             acc = np.mod(acc + 2147483648.0, 4294967296.0) - 2147483648.0     # 32-bit wrap

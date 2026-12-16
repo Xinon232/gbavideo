@@ -6,8 +6,8 @@ followed GBA Video Studio (CompuMaxx, GPL-3.0); since 5.0 it is a plain list."""
 import os
 import sys
 
-APP_NAME = 'GBA Video Converter'
-VERSION = '5.1'
+APP_NAME = 'GBA Converter'
+VERSION = '6.0'
 
 # gbvconv.py and gbvfile.py live in the folder above this package
 _here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

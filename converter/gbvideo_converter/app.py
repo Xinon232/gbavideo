@@ -13,12 +13,13 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QLabel,
     QPushButton, QCheckBox, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QFileDialog, QMessageBox,
-    QSplitter, QTimeEdit, QStyle, QAbstractItemView,
+    QSplitter, QTimeEdit, QStyle, QAbstractItemView, QButtonGroup, QStackedWidget,
 )
 
 from . import APP_NAME, VERSION, core
 from .widgets import Timeline, Picture, rgb_image
 from .worker import ConvertThread, PreviewWorker
+from .audio import AudioPage
 import gbvconv
 
 FILE_FILTER = ('Videos and music (' + ' '.join('*' + e for e in core.VIDEO_EXT + core.AUDIO_EXT) + ');;'
@@ -87,9 +88,31 @@ class MainWindow(QMainWindow):
         m = menu.addMenu('&Help')
         m.addAction(QAction('&About', self, triggered=self.show_about))
 
+        # 6.0: one window for both: Audio (gbamp3's GAC converter) and Video.
         central = QWidget()
         self.setCentralWidget(central)
-        outer = QVBoxLayout(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(6, 6, 6, 6)
+        modes = QHBoxLayout()
+        self.btn_mode_audio = QPushButton('♪  Audio: music → .gac songs')
+        self.btn_mode_video = QPushButton('▶  Video: videos → .gbvideo')
+        self.mode_group = QButtonGroup(self)
+        for i, b in enumerate((self.btn_mode_audio, self.btn_mode_video)):
+            b.setCheckable(True)
+            b.setMinimumHeight(30)
+            b.setStyleSheet('QPushButton:checked { font-weight: bold; }')
+            self.mode_group.addButton(b, i)
+            modes.addWidget(b, 1)
+        self.mode_group.idClicked.connect(self.set_mode)
+        root.addLayout(modes)
+        self.stack = QStackedWidget()
+        root.addWidget(self.stack, 1)
+        self.audio = AudioPage(self.store, self._message, self._confirm)
+        self.stack.addWidget(self.audio)
+        video_page = QWidget()
+        self.stack.addWidget(video_page)
+        outer = QVBoxLayout(video_page)
+        outer.setContentsMargins(0, 4, 0, 0)
 
         top = QHBoxLayout()
         self.btn_add = QPushButton('Add files…')
@@ -216,7 +239,7 @@ class MainWindow(QMainWindow):
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setCollapsible(1, False)
-        split.setSizes([230, 760])
+        split.setSizes([200, 640])
 
         row = QHBoxLayout()
         self.progress = QProgressBar()
@@ -231,7 +254,7 @@ class MainWindow(QMainWindow):
         outer.addLayout(row)
 
         self.setAcceptDrops(True)
-        self.resize(1000, 700)
+        self.resize(860, 580)
 
     # ------------------------------------------------------------------ messages (tests replace these)
     def _message(self, kind, title, text):
@@ -261,6 +284,7 @@ class MainWindow(QMainWindow):
         st = self.store
         self.out_folder = ''               # set_out_folder (tests): new files there instead of next to the source
         self.last_dir = st.value('paths/open', '') or ''
+        self.set_mode(1 if st.value('window/mode', 'audio') == 'video' else 0)
         geo = st.value('window/geometry')
         if isinstance(geo, QByteArray):
             self.restoreGeometry(geo)
@@ -268,6 +292,8 @@ class MainWindow(QMainWindow):
     def save_store(self):
         st = self.store
         st.setValue('paths/open', self.last_dir)
+        st.setValue('window/mode', 'video' if self.stack.currentIndex() == 1 else 'audio')
+        self.audio.save()
         st.setValue('window/geometry', self.saveGeometry())
         st.sync()
 
@@ -299,6 +325,13 @@ class MainWindow(QMainWindow):
             else:
                 files.append(p)
         added, bad = [], []
+        # 6.0: music goes to the Audio page (gbamp3's converter, 44.1 kHz).
+        music = [p for p in files if os.path.splitext(p)[1].lower() in core.AUDIO_EXT + ('.gac',)]
+        files = [p for p in files if p not in music]
+        if music:
+            self.audio.add_inputs(music)
+            if not files:
+                self.set_mode(0)
         for p in files:
             try:
                 job = core.make_job(p, self.out_folder or None)
@@ -306,6 +339,13 @@ class MainWindow(QMainWindow):
                 bad.append(str(e))
                 continue
             job.settings['copy_srt'] = False      # 5.0: subtitles are the user's to copy
+            if job.kind == 'song':                # sound only (e.g. an .mp4 without picture): Audio page
+                if self.audio.direction != 'mp3_to_gac':
+                    self.audio.switch_direction()
+                self.audio.add_inputs([p], sound_only=True)
+                if not added and p == files[-1]:
+                    self.set_mode(0)
+                continue
             self.jobs.append(job)
             item = QListWidgetItem()
             item.setData(Qt.UserRole, job.id)
@@ -315,10 +355,18 @@ class MainWindow(QMainWindow):
             self.last_dir = os.path.dirname(job.source)
         if added:
             self.queue.setCurrentRow(self.jobs.index(added[0]))
+            self.set_mode(1)
         if bad:
             self._message('warning', 'Some files were not added', '\n'.join(bad))
         self._update_enabled()
         return added
+
+    def set_mode(self, i):
+        """0: Audio, 1: Video."""
+        self.stack.setCurrentIndex(i)
+        (self.btn_mode_audio, self.btn_mode_video)[i].setChecked(True)
+        for w in (self.act_add, self.act_convert):
+            w.setVisible(i == 1)
 
     def remove_selected(self):
         if self.current is None or self.thread is not None:
@@ -684,6 +732,14 @@ class MainWindow(QMainWindow):
         QMessageBox.about(self, f'About {APP_NAME}', text)
 
     def closeEvent(self, e):
+        if self.audio.busy:
+            if not self._confirm('Stop converting?', 'Songs are being converted. Stop and quit? '
+                                 '(The songs being converted are left unchanged.)'):
+                e.ignore()
+                return
+            self.audio.request_cancel()
+            if self.audio.run is not None:
+                self.audio.run.wait(60000)
         if self.thread is not None:
             if not self._confirm('Stop converting?', 'A conversion is running. Stop it and quit?'):
                 e.ignore()
@@ -716,8 +772,30 @@ def smoke_test(args):
     w = MainWindow()
     w.show()
     app.processEvents()
-    res = dict(ok=False, ffmpeg=w.ffmpeg)
-    jobs = w.add_files([src])
+    import gac4
+    res = dict(ok=False, ffmpeg=w.ffmpeg, native=gac4.native_available())
+    if os.path.splitext(src)[1].lower() in core.AUDIO_EXT:
+        # 6.0: music through the Audio page (into a folder, then moved to OUT)
+        import shutil
+        t0 = time.time()
+        w.audio.add_inputs([src])
+        w.audio._pick(w.audio.grp_output, 'folder')
+        w.audio.edit_out.setText(os.path.join(tmp.name, 'out'))
+        w.audio.start()
+        while w.audio.busy and time.time() - t0 < 600:
+            app.processEvents()
+            time.sleep(0.02)
+        app.processEvents()
+        made = os.path.join(tmp.name, 'out', os.path.splitext(os.path.basename(src))[0] + '.gac')
+        if os.path.exists(made):
+            shutil.move(made, out)
+        r = w.audio.last_result or {}
+        res.update(kind='song', status='Done' if r.get('succeeded') == 1 else 'Failed', message=w.audio.log.toPlainText(),
+                   bytes=os.path.getsize(out) if os.path.exists(out) else 0, mode=w.stack.currentIndex())
+        res['ok'] = res['status'] == 'Done' and res['mode'] == 0
+        jobs = []
+    else:
+        jobs = w.add_files([src])
     if jobs:
         j = jobs[0]
         t0 = time.time()

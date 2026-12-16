@@ -13,3 +13,7 @@ __pycache__/
 dist/
 converter/.venv/
 .venv/
+# the GAC encoder's native helper (converter/build_native.py)
+converter/libgac_native.so
+converter/libgac_native.dylib
+converter/gac_native.dll

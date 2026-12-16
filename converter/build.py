@@ -101,8 +101,8 @@ excl = ['tkinter', '_tkinter', 'imageio_ffmpeg', 'matplotlib', 'scipy', 'PIL', '
         'PySide6.QtSvg', 'PySide6.QtSql', 'PySide6.QtTest', 'PySide6.QtDBus', 'PySide6.QtOpenGL',
         'PySide6.QtOpenGLWidgets', 'PySide6.QtPrintSupport', 'PySide6.QtXml', 'PySide6.QtConcurrent',
         'PySide6.QtDesigner', 'PySide6.QtHelp', 'PySide6.QtUiTools']
-gui = Analysis([conv + '/gbvideo_converter/__main__.py'], pathex=[conv], binaries=[({ffmpeg!r}, 'ffmpeg')],
-               hiddenimports=['gbvconv', 'gbvfile', 'gacsong', 'gac4', 'gbvideo_converter.app'], excludes=excl, noarchive=False)
+gui = Analysis([conv + '/gbvideo_converter/__main__.py'], pathex=[conv], binaries=[({ffmpeg!r}, 'ffmpeg'), ({native!r}, '.')],
+               hiddenimports=['gbvconv', 'gbvfile', 'gacsong', 'gac4', 'gac_native', 'gbvideo_converter.app', 'gbvideo_converter.audio'], excludes=excl, noarchive=False)
 cli = Analysis([conv + '/gbvconv.py'], pathex=[conv], excludes=excl + ['PySide6', 'shiboken6'], noarchive=False)
 gpyz = PYZ(gui.pure)
 cpyz = PYZ(cli.pure)
@@ -120,7 +120,14 @@ BUNDLE = '''app = BUNDLE(coll, name='gbvideo-converter.app', bundle_identifier='
 def build_program(work, dist, ffmpeg):
     spec = work / 'gbvideo-converter.spec'
     bundle = BUNDLE.format(version=version()) if MAC else ''
-    spec.write_text(SPEC.format(conv=str(CONV).replace('\\', '/'), ffmpeg=str(ffmpeg).replace('\\', '/'), bundle=bundle),
+    # 6.0: the GAC encoder's native helper (gbamp3's gac_native.c), built here
+    # with the system's C compiler (MSVC on Windows); without it songs convert
+    # several times slower.
+    sys.path.insert(0, str(CONV))
+    import build_native
+    native = build_native.build(work / 'native')
+    spec.write_text(SPEC.format(conv=str(CONV).replace('\\', '/'), ffmpeg=str(ffmpeg).replace('\\', '/'), bundle=bundle,
+                                native=str(native).replace('\\', '/')),
                     encoding='utf-8')
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WARN',
                     '--distpath', str(dist), '--workpath', str(work / 'pyi'), str(spec)], check=True)
@@ -316,8 +323,26 @@ def smoke(pkg, work):
     rep['steps'].append(dict(name='window conversion (headless)', exit=r.returncode, seconds=round(time.time() - t, 1),
                              result={k: v for k, v in res.items() if k != 'argv'}))
     print(f'  window conversion (headless): exit {r.returncode}, {res.get("status")}', flush=True)
+    if res.get('native') is not True:
+        raise RuntimeError(f'the GAC native helper is missing from the package: {res}')
     if r.returncode or not res.get('ok'):
         raise RuntimeError(f'window smoke test failed: {r.stdout[-1500:]} {r.stderr[-1500:]} {res}')
+    # 6.0: a song through the Audio page (44151 Hz stereo, the native helper)
+    song = work / 'smoke song.wav'
+    step('test song', [ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-f', 'lavfi', '-i', 'sine=f=660:d=4',
+                       '-filter_complex', 'amerge', '-c:a', 'pcm_s16le', song])
+    out_s = work / 'smoke-song.gac'
+    rp2 = work / 'smoke-song.json'
+    r = subprocess.run([str(gui), '--smoke-test', str(song), str(out_s)], capture_output=True, text=True, timeout=900,
+                       env=dict(env, GBV_SMOKE_REPORT=str(rp2)))
+    res = json.loads(rp2.read_text()) if rp2.exists() else {}
+    head = out_s.read_bytes()[:24] if out_s.exists() else b''
+    rate = int.from_bytes(head[16:20], 'little') if len(head) == 24 else 0
+    rep['steps'].append(dict(name='song on the Audio page (headless)', exit=r.returncode, rate=rate,
+                             result={k: v for k, v in res.items() if k != 'message'}))
+    print(f'  song on the Audio page: exit {r.returncode}, {res.get("status")}, {rate} Hz, native {res.get("native")}', flush=True)
+    if r.returncode or not res.get('ok') or rate != 44151 or res.get('native') is not True:
+        raise RuntimeError(f'Audio page smoke test failed: {r.stdout[-1500:]} {r.stderr[-1500:]} {res}')
     if sys.platform.startswith('linux') and shutil.which('xvfb-run'):
         # the window on a real X server (Qt's xcb plugin and the X libraries in the package)
         env_x = {k: v for k, v in env.items() if k != 'QT_QPA_PLATFORM'}

@@ -25,6 +25,7 @@ class Params(g.MonoParams):
     with 9 bits): about 9.3 KiB/s, as clean as 16 KiB/s of ADPCM."""
     lam = 9000.0
     floor = 14
+    offsets = (-6, -4, -2, 0, 2, 4, 6)   # (video sound keeps the 5.x step search: the GBA's video decode budget)
     # LPC orders up to 4 (the format allows 8): the GBA's order-4 synthesis
     # takes half the time of order 8; on a film 0.4 dB less codec SNR (far
     # below the 9-bit output's noise) and 2 % fewer bytes
