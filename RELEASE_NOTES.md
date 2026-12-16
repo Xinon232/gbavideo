@@ -16,6 +16,11 @@ Based on 5.4.
 - **EZ-Flash Omega DE B (blue board)** works (gbaSD).
 - **L+R at start no longer forces the SuperCard driver** (gbaSD).
 
+# GBA Video Converter 5.1
+
+- **Quiet songs hiss less:** each song converted to GAC is raised so its loudest point is at -1 dBFS (at most +24 dB; songs already within 1 dB stay unchanged), as in the gbamp3 converter 3.5. Video sound was already levelled (Sound level auto).
+- **Song tags from OGG/Opus audio streams** too.
+
 # GBA Video Converter 5.0
 
 The GBA app stays 5.1; this is the PC converter.
