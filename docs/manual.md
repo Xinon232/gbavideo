@@ -100,6 +100,7 @@ beginning*. B goes back to the list.
 GBA to sleep: the screen goes off and it uses almost no power. Hold START
 for 1 second to wake it, back where it was. A shorter press leaves it
 asleep. After waking, keys count again once all have been let go.
+Hold SELECT for 1 second instead to wake (or unlock) into **night mode** (dark screens, light text; each colour's lightness inverted, hue kept; videos, covers and subtitles keep their colours). It is saved; waking with START turns it off.
 
 ## Playback
 
