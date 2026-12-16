@@ -459,10 +459,15 @@ class AudioPage(QWidget):
         if o['ffmpeg_mode'] == 'manual' and not o['ffmpeg_path']:
             return self._fail('Choose the FFmpeg executable in Advanced.')
         try:
-            ffmpeg = gacsong.find_ffmpeg(o['ffmpeg_path'] if o['ffmpeg_mode'] == 'manual'
-                                         else os.environ.get('FFMPEG', 'ffmpeg'))
+            if o['ffmpeg_mode'] == 'manual':
+                ffmpeg = gacsong.find_ffmpeg(o['ffmpeg_path'])
+            else:                          # the FFmpeg the Video page uses (the package's own one)
+                import gbvconv
+                ffmpeg = gbvconv.find_ffmpeg()
         except Exception as e:
             return self._fail(str(e))
+        if not ffmpeg:
+            return self._fail('FFmpeg was not found: choose the FFmpeg program under Advanced.')
         if o['output_mode'] == 'replace':
             what = 'music files' if o['direction'] == 'mp3_to_gac' else '.gac files'
             if not self._confirm('Replace files?', f'The {what} are deleted once their converted copy is written '
