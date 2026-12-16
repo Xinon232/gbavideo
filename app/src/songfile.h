@@ -39,4 +39,6 @@ int sf_gac_next(uint8_t **block, unsigned *frames);
 /* GAC: to frame target (the block that holds it); *first: that block's
  * first frame. */
 int sf_gac_seek(uint32_t target, uint32_t *first);
+/* 5.5: at most 4 KB from the card into the cart RAM read-ahead (cartram.h); scratch is free between decode steps */
+void sf_readahead(void *scratch, unsigned bytes);
 #endif

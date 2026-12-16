@@ -53,7 +53,8 @@ struct settings {
   uint8_t def_angle;        /* 3.0: default angle for new videos */
   uint8_t def_sub_off;      /* 3.0: 1: subtitles Off for new videos (0: on when a subtitle file is there) */
   uint8_t def_picture;      /* 5.4: PICTURE_* for new videos (0 Middle) */
-  uint8_t reserved[20];
+  uint8_t night;            /* 5.5: night mode (unlocked or woken with SELECT held; START: day) */
+  uint8_t reserved[19];
 };
 
 struct video_rec {

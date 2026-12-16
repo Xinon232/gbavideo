@@ -22,6 +22,16 @@
 #include "arabic_data.h"
 #include "stats.h"
 
+/* 5.5 night mode (ui.c, ui_set_night) */
+unsigned ui_night;
+uint16_t night_rgb(uint16_t c) {
+  int r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+  int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  int s = 31 - mx - mn;
+  r = (r + s) * 7 / 8; g = (g + s) * 7 / 8; b = (b + s) * 7 / 8;
+  return (uint16_t)(r | g << 5 | b << 10);
+}
+
 extern const unsigned char font_pack_main[];
 static const uint32_t empty_pack[2] = {0x00014f46u, 8u};
 void *font_base_addr = (void *)font_pack_main;
@@ -259,7 +269,7 @@ void txt_draw(int x, int y, int x0, int x1, const char *s, unsigned skip, uint16
   int start = window(x, x0, x1, skip, &from, &width);
   if (start < 0) return;
   unsigned n = txt_columns(s, from, width, cols);
-  blit_cols(VRAM + y * 240 + start, cols, n, fg, 0, 0);
+  blit_cols(VRAM + y * 240 + start, cols, n, NIGHT(fg), 0, 0);
 }
 
 void txt_draw_bg(int x, int y, int x0, int x1, const char *s, unsigned skip, uint16_t fg, uint16_t bg) {
@@ -269,6 +279,7 @@ void txt_draw_bg(int x, int y, int x0, int x1, const char *s, unsigned skip, uin
   unsigned from, width;
   int start = window(x, x0, x1, skip, &from, &width);
   if (start < 0) return;
+  fg = NIGHT(fg); bg = NIGHT(bg);
   for (int j = 0; j < TXT_HEIGHT; j++)                      /* left of the text */
     for (int i = x0; i < start; i++) VRAM[(y + j) * 240 + i] = bg;
   txt_columns(s, from, width, cols);
@@ -386,7 +397,7 @@ void small_draw(int x, int y, const char *s, uint16_t color) {
     n += SMALL_ADVANCE;
   }
   if (x + (int)n > 240) n = (unsigned)(240 - x);
-  blit_cols(VRAM + y * 240 + x, cols, n, color, 0, 0);
+  blit_cols(VRAM + y * 240 + x, cols, n, NIGHT(color), 0, 0);
 }
 
 /* ---- subtitle fonts ---- */

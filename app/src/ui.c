@@ -24,7 +24,21 @@ void ui_begin(void) {
   BG_PAL[0] = 0;
 }
 
+/* 5.5 night mode: light and dark swap in the menus, the hue stays (white
+ * turns black, black text light grey, the light-blue bar dark blue, grey
+ * stays readable), a little dimmed. Pictures (videos, covers, subtitles)
+ * are not drawn through here and keep their colours. */
+/* woken (or unlocked) with SELECT held: night; with START: day (main.c saves it) */
+__attribute__((weak)) void ui_night_changed(unsigned on) { (void)on; }
+void ui_set_night(unsigned on) {
+  STATS->night = on;
+  if (on == ui_night) return;
+  ui_night = on;
+  ui_night_changed(on);
+}
+
 void ui_fill(int x, int y, int w, int h, uint16_t c) {
+  c = NIGHT(c);
   if (x < 0) { w += x; x = 0; }
   if (x + w > 240) w = 240 - x;
   for (int j = y; j < y + h && j < 160; j++) {
@@ -350,6 +364,7 @@ IWRAM_CODE static void key_irq(void) {
 }
 
 void ui_sleep(void) {
+  unsigned wake = KEY_START;
   volatile struct gbv_stats *s = STATS;
   unsigned scr = s->screen;
   s->screen = SCR_SLEEP;
@@ -359,20 +374,21 @@ void ui_sleep(void) {
   R16(REG_DISPCNT) = (uint16_t)(disp | 0x80);      /* display blank, sound circuit off */
   R16(REG_SOUNDCNT_X) = 0;
   R32(IRQ_VECTOR) = (uint32_t)key_irq;
-  R16(REG_KEYCNT) = 0x4008;                       /* keypad interrupt: START */
+  R16(REG_KEYCNT) = 0x400C;                       /* keypad interrupt: START or SELECT */
   R16(REG_IF) = 0xFFFF;
   R16(REG_IE) = 0x1000;
   for (;;) {
     s->sleeps++;
     R16(REG_IME) = 1;
-    /* Stop ends on the START interrupt; anything else stops again. */
+    /* Stop ends on the START or SELECT interrupt; anything else stops again. */
     do {
       __asm__ volatile("swi 0x03" ::: "r0", "r1", "r2", "r3", "memory");
-    } while (R16(REG_KEYINPUT) & KEY_START);
-    R16(REG_IME) = 0;                              /* START must stay down 1 s (the screen still off) */
+    } while ((R16(REG_KEYINPUT) & (KEY_START | KEY_SELECT)) == (KEY_START | KEY_SELECT));
+    R16(REG_IME) = 0;                              /* the key must stay down 1 s (the screen still off) */
+    wake = (R16(REG_KEYINPUT) & KEY_START) ? KEY_SELECT : KEY_START;
     uint32_t t = cycles();
-    while (!(R16(REG_KEYINPUT) & KEY_START) && cycles() - t < 60u * CYCLES_PER_REFRESH) {}
-    if (!(R16(REG_KEYINPUT) & KEY_START)) break;
+    while (!(R16(REG_KEYINPUT) & wake) && cycles() - t < 60u * CYCLES_PER_REFRESH) {}
+    if (!(R16(REG_KEYINPUT) & wake)) break;
     R16(REG_IF) = 0x1000;
   }
   R16(REG_KEYCNT) = 0;
@@ -384,6 +400,7 @@ void ui_sleep(void) {
   R16(REG_IME) = 1;
   s->wakes++;
   s->screen = scr;
+  ui_set_night(wake == KEY_SELECT);
   input_reset();
   input_guard();
 }

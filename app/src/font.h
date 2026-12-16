@@ -10,6 +10,9 @@
 #define TXT_HEIGHT 16
 #define SMALL_HEIGHT 9     /* with the descenders of g j p q y */
 uint32_t utf8_next(const char **s);
+extern unsigned ui_night;                 /* 5.5: night mode (menus dark; set by ui_set_night) */
+uint16_t night_rgb(uint16_t c);
+#define NIGHT(c) (ui_night ? night_rgb(c) : (uint16_t)(c))
 unsigned txt_width(const char *s);
 /* Draws s from screen x with its first `skip` columns left out, clipped to
  * [x0, x1); txt_draw writes the text's pixels only, txt_draw_bg the whole

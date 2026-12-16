@@ -90,7 +90,7 @@ static uint8_t *page[2];           /* the picture (from its top line) in each bu
 static unsigned front;             /* the buffer on screen */
 static uint32_t back_stale;
 static uint16_t pal_shown[256] __attribute__((aligned(4)));   /* the palette on screen (loaded again after a menu); aligned: DMA in words */
-static uint32_t est16, est4, est_snd;   /* worst recent cost (cycles): a 16- / 4-sector read, one packet's sound */
+static uint32_t est16, est4, est_snd, est_pf;   /* worst recent cost (cycles): a 16- / 4-sector read, one packet's sound */
 static uint32_t q16;              /* VBlanks per frame, Q16 */
 static uint32_t boost_keep;       /* sound kept ahead when Volume Boost writes the ring again */
 static uint32_t low_sound;        /* sound ring level below which the card is read for the sound first */
@@ -124,6 +124,7 @@ static unsigned timed_read(unsigned k) {
   unsigned got = stream_read(k);
   uint32_t c = cycles() - t;
   /* worst recent cost, decaying slowly (1/64 per read) */
+  if (stream_from_cram) return got;   /* 5.5: not a card read: no cost estimate */
   if (got == 16) est16 = c > est16 ? c : est16 - (est16 >> 6);
   else if (got == 4) est4 = c > est4 ? c : est4 - (est4 >> 6);
   return got;
@@ -749,7 +750,9 @@ static int handle_keys(void) {
   if (p & KEY_A) s->busy_presses++;
 #endif
   if (locked) {
-    if (input_held_for(KEY_START) >= 60) unlock();
+    /* 5.5: START held 1 s unlocks in day mode, SELECT held in night mode (for the menus) */
+    if (input_held_for(KEY_START) >= 60) { ui_set_night(0); unlock(); }
+    else if (input_held_for(KEY_SELECT) >= 60) { ui_set_night(1); unlock(); }
     return ACT_NONE;
   }
   if ((k & (KEY_L | KEY_R)) == (KEY_L | KEY_R) && (p & (KEY_L | KEY_R))) { lock(); return ACT_NONE; }
@@ -888,6 +891,20 @@ static int wait_until(uint32_t d, int pending) {
       continue;
     }
     if (subs_work(left > MARGIN ? left - MARGIN : 0)) continue;   /* the next subtitle, a piece at a time */
+    /* 5.5: spare time: the cart RAM read-ahead (4 sectors and their copy into
+     * the cart RAM; its own worst recent cost, as the reads); a key after it */
+    if (left > est_pf + MARGIN && !audio_pending) {
+      uint32_t t0 = cycles();
+      if (stream_prefetch()) {
+        uint32_t c = cycles() - t0;
+        est_pf = c > est_pf ? c : est_pf - (est_pf >> 6);
+        if (keys_debounced() != input_held || (keys_seen & ~input_held)) {
+          if (handle_keys() == ACT_QUIT) return 1;
+          if (paused || seek_dir || ended || (pending && !have_pending)) return -1;
+        }
+        continue;
+      }
+    }
     overlay_tick();
     halt();
     subs_now();
@@ -956,6 +973,7 @@ int play(const char *path, const char *title, struct video_rec *rec, uint32_t st
   est16 = 16 * 7000 + 30000;
   est4 = 4 * 7000 + 30000;
   est_snd = 40000;
+  est_pf = est4 + 40000;
   stream_open(&fil, &hdr);
   st.gain = boost_gains[boost_level];
   s->gain = (uint32_t)st.gain;

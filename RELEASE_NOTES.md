@@ -1,3 +1,21 @@
+# gbavideo 5.5
+
+Based on 5.4.
+
+- **Night mode:** wake from sleep with **Select** held 1 s instead of Start and the screens turn dark (light text on black; every colour's lightness inverted, hue kept). It is saved and stays after a restart; waking with Start turns it off. Videos, covers and subtitles keep their colours.
+- **Fewer SD card reads while videos and songs play (read-ahead, as in
+  gbamp3 28.0).** Up to 4 MB of the video or song is kept in the
+  flashcart's spare RAM (8 MB past the ROM start). It is filled a few
+  sectors at a time in the player's spare time once less than 512 KB
+  (video) or 256 KB (song) is left: the card is read in bursts of some
+  seconds with long quiet gaps (about a minute for a 60 KiB/s video)
+  instead of all the time, so the SD read noise of some flashcarts comes
+  less often. The cart RAM is checked at start (write, read back, the ROM
+  unchanged, all restored); a cart that does not take the writes reads as
+  before. Not yet tried on hardware.
+- **EZ-Flash Omega DE B (blue board)** works (gbaSD).
+- **L+R at start no longer forces the SuperCard driver** (gbaSD).
+
 # GBA Video Converter 5.0
 
 The GBA app stays 5.1; this is the PC converter.

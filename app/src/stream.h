@@ -36,6 +36,9 @@ void stream_open(FIL *f, const struct gbv_header *h);
 /* Restarts at a keyframe: card position, demuxer, ADPCM state. 0 on error. */
 int stream_seek(const struct gbv_key *k);
 unsigned stream_read(unsigned max_sectors);
+/* 5.5: up to 4 sectors from the card into the cart RAM read-ahead (cartram.h); 0: none due */
+unsigned stream_prefetch(void);
+extern unsigned stream_from_cram;   /* the last stream_read came from the cart RAM */
 unsigned stream_free(void);
 unsigned stream_ahead(void);      /* bytes read ahead of the decoder */
 int stream_eof(void);

@@ -53,6 +53,7 @@ void ui_pages(const char *const *titles, const char *const (*lines)[9], unsigned
 /* Stop the GBA until START is held 1 s (gbamp3's sleep): screen, sound and
  * timers off meanwhile. Afterwards keys count only once all were up. */
 void ui_sleep(void);
+void ui_set_night(unsigned on);           /* (saves through main.c's ui_night_changed) */
 /* "m:ss" / "h:mm:ss" of ms. */
 char *fmt_ms_time(char *o, uint32_t ms);
 #endif

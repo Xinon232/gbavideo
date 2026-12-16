@@ -330,6 +330,29 @@ def _probe_frames(src,ffmpeg,rate):
     seconds=int(m[1])*3600+int(m[2])*60+float(m[3])
     return int(seconds*rate) or None
 
+# Quiet songs are raised before encoding: the GBA plays 8-bit sound, and the
+# fewer of its 256 steps a song uses, the louder its hiss. Each song's peak is
+# raised to NORMALIZE_PEAK dBFS; a song already within NORMALIZE_MIN dB of it
+# stays unchanged (most mastered music), and the boost never exceeds NORMALIZE_MAX.
+NORMALIZE_PEAK=-1.0
+NORMALIZE_MIN=1.0
+NORMALIZE_MAX=24.0
+
+def _peak_db(src,ffmpeg,rate):
+    """The song's highest sample in dBFS after conversion to `rate` stereo, or None."""
+    result=run([ffmpeg,'-nostdin','-hide_banner','-i',str(src),'-map','0:a:0','-vn','-ac','2',
+                '-af',f'aresample={rate},volumedetect','-f','null','-'])
+    m=re.search(rb'max_volume: (-?[0-9.]+|-inf) dB',result.stderr or b'')
+    if not m or m[1]==b'-inf': return None
+    return float(m[1])
+
+def normalize_gain(peak):
+    """dB to add for a song whose peak is `peak` dBFS (0 = unchanged)."""
+    if peak is None: return 0.0
+    gain=NORMALIZE_PEAK-peak
+    if gain<NORMALIZE_MIN: return 0.0
+    return round(min(gain,NORMALIZE_MAX),1)
+
 def _workers(expected):
     """Encoder processes for a file of about `expected` frames: one for short
     files (starting workers costs about a second), else up to 4 (GBACACHE_WORKERS)."""
@@ -339,11 +362,12 @@ def _workers(expected):
     if not expected or expected<3*32*gac4.Params.segment*gac4.UNIT: return 1
     return max(1,wanted)
 
-def convert(src,dst,ffmpeg,rate,art_source=None,channels=2,overwrite=False,replace=False,progress=None,cancel=None):
+def convert(src,dst,ffmpeg,rate,art_source=None,channels=2,overwrite=False,replace=False,progress=None,cancel=None,normalize=True):
     """Convert one MP3. replace=True deletes the MP3 after the GAC is written
     and verified. Returns a one-line summary. Memory stays bounded for any
     length: ffmpeg's PCM is encoded while it is decoded and the blocks go to
-    a temporary file next to the output. cancel: callable; when it returns
+    a temporary file next to the output. normalize: raise a quiet song's
+    peak (see NORMALIZE_PEAK) so it hisses less on the GBA. cancel: callable; when it returns
     True the conversion stops (Cancelled) and no file is changed. Audio that
     does not fit in one GAC raises TooLong, early when its length shows it."""
     import numpy as np
@@ -357,8 +381,15 @@ def convert(src,dst,ffmpeg,rate,art_source=None,channels=2,overwrite=False,repla
     if cancel is not None and cancel(): raise Cancelled('cancelled')
     expected=_probe_frames(src,ffmpeg,rate)
     if expected and expected>MAX_TOTAL*1.02: raise _too_long(rate,channels,duration=expected)
+    gain=0.0
+    if normalize:
+        report(.02,'Measuring loudness')
+        gain=normalize_gain(_peak_db(src,ffmpeg,rate))
+        if cancel is not None and cancel(): raise Cancelled('cancelled')
     report(.05,'Decoding MP3 with FFmpeg')
-    cmd=[ffmpeg,'-nostdin','-v','error','-xerror','-err_detect','explode','-i',str(src),'-map','0:a:0','-vn','-ac','2','-ar',str(rate),'-f','s16le','-acodec','pcm_s16le','pipe:1']
+    cmd=[ffmpeg,'-nostdin','-v','error','-xerror','-err_detect','explode','-i',str(src),'-map','0:a:0','-vn','-ac','2','-ar',str(rate)]
+    if gain: cmd+=['-af',f'volume={gain}dB']
+    cmd+=['-f','s16le','-acodec','pcm_s16le','pipe:1']
     limit=max_blocks(len(art) if art else 0)
     workers=_workers(expected)
     firsts=array('I') if array('I').itemsize==4 else array('L')
@@ -403,7 +434,7 @@ def convert(src,dst,ffmpeg,rate,art_source=None,channels=2,overwrite=False,repla
     output_signature = _signature(dst)
     size=check_gac(dst)
     layout='stereo' if channels==2 else 'mono'
-    note=f'{src.name} -> {dst} ({total} frames, {rate} Hz {layout}, {size} bytes)'
+    note=f'{src.name} -> {dst} ({total} frames, {rate} Hz {layout}, {size} bytes'+(f', raised {gain:g} dB)' if gain else ')')
     if replace:
         _unchanged(src,signature)
         _unchanged(dst,output_signature)

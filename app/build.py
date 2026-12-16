@@ -108,6 +108,8 @@ def build(defines=(), out='gbavideo', quiet=False):
         f.append(isa)
         if G / 'src' in s.parents:
             f += GBASD
+        if s.stem == 'ezfo_driver':    # the boot-time probe runs once: EWRAM, Thumb (IWRAM is short)
+            f += ['-DEZFO_PROBE_SECTION=".ewram.ezfo_probe"', '-DEZFO_PROBE_ISA="thumb"']
         if G / 'fatfs' in s.parents:
             f += ['-Wno-sign-compare', '-Wno-implicit-fallthrough']
         if s.stem == 'song_meta':      # gbamp3's meta.c as it is (its compact style)

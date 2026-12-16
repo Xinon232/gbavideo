@@ -11,6 +11,7 @@
 #include "hw.h"
 #include "stats.h"
 #include "gbv_gac.h"
+#include "cartram.h"
 
 uint8_t ring[RING_SIZE + GBV_MAX_PACKET] __attribute__((aligned(32)));
 struct stream st;
@@ -21,6 +22,17 @@ static int8_t pcm_b[2304] __attribute__((aligned(4)));  /* b halves */
 #define HIST 32u
 static struct { uint32_t pos, frame, abs; struct gbv_adpcm ad; } hist[HIST];
 static unsigned hist_n;
+
+/* 5.5 read-ahead (cartram.h): file bytes [cw_lo, cw_hi) are in the cart RAM
+ * (sector multiples). stream_read takes them from there; stream_prefetch
+ * adds 4 sectors at a time from the card once less than CW_LOW is left,
+ * until CRAM_SIZE is: the card is read in bursts with quiet gaps (about a
+ * minute at 60 KiB/s). */
+#define CW_LOW (512u * 1024u)
+static uint64_t cw_lo, cw_hi;
+static unsigned cw_filling;
+unsigned stream_from_cram;
+static void cw_at(uint64_t at) { cw_lo = cw_hi = at; cw_filling = 0; }
 
 void stream_open(FIL *f, const struct gbv_header *h) {
   st.f = f;
@@ -40,6 +52,7 @@ int stream_seek(const struct gbv_key *k) {
   st.fpos = k->offset;
   st.error = 0;
   hist_n = 0;
+  cw_at(k->offset);
   if (k->offset >= st.fend || f_lseek(st.f, (FSIZE_t)k->offset) != FR_OK) { st.error = 98; return 0; }
   return 1;
 }
@@ -67,7 +80,19 @@ unsigned stream_read(unsigned max) {
   if (!k || st.error) return 0;
   UINT got = 0;
   uint32_t t = cycles();
-  FRESULT r = f_read(st.f, ring + idx, k * 512u, &got);
+  FRESULT r = FR_OK;
+  stream_from_cram = cram_ok && st.fpos >= cw_lo && st.fpos < cw_hi;
+  if (stream_from_cram) {
+    if ((uint64_t)k * 512u > cw_hi - st.fpos) k = (unsigned)((cw_hi - st.fpos) / 512u);
+    cram_get(ring + idx, (uint32_t)st.fpos, k * 512u);
+    got = k * 512u;
+    cw_lo = st.fpos + got;
+    STATS->cram_hits++;
+  } else {
+    if (f_tell(st.f) != st.fpos && f_lseek(st.f, (FSIZE_t)st.fpos) != FR_OK) r = FR_INT_ERR;
+    if (r == FR_OK) r = f_read(st.f, ring + idx, k * 512u, &got);
+    cw_at(st.fpos + got);
+  }
   uint32_t c = cycles() - t;
   STATS->read_calls++;
   STATS->bytes_read += got;
@@ -77,6 +102,28 @@ unsigned stream_read(unsigned max) {
   if (st.widx == RING_SIZE) st.widx = 0;
   st.wpos += k * 512u;     /* the last sector of the file may be short; the data size is padded */
   st.fpos += k * 512u;
+  return k;
+}
+
+unsigned stream_prefetch(void) {
+  if (!cram_ok || st.error || cw_hi >= st.fend) return 0;
+  uint64_t fill = cw_hi - cw_lo;
+  if (!cw_filling) { if (fill > CW_LOW) return 0; cw_filling = 1; }
+  unsigned k = 4;
+  unsigned to16 = 16u - (unsigned)((cw_hi / 512u) & 15u);
+  unsigned i = (uint32_t)cw_hi & (CRAM_SIZE - 1);
+  if (k > to16) k = to16;
+  if ((uint64_t)k * 512u > CRAM_SIZE - fill) k = (unsigned)((CRAM_SIZE - fill) / 512u);
+  if ((uint64_t)k * 512u > st.fend - cw_hi) k = (unsigned)((st.fend - cw_hi) / 512u);
+  if (k * 512u > CRAM_SIZE - i) k = (CRAM_SIZE - i) / 512u;
+  if (!k) { cw_filling = 0; return 0; }
+  UINT got = 0;
+  if (f_tell(st.f) != cw_hi && f_lseek(st.f, (FSIZE_t)cw_hi) != FR_OK) { cw_filling = 0; return 0; }
+  if (f_read(st.f, pcm, k * 512u, &got) != FR_OK || got != k * 512u) { cw_filling = 0; cw_at(st.fpos); return 0; }
+  cram_put(i, pcm, got);
+  STATS->cram_fills++;
+  cw_hi += got;
+  if (cw_hi - cw_lo >= CRAM_SIZE || cw_hi >= st.fend) cw_filling = 0;
   return k;
 }
 

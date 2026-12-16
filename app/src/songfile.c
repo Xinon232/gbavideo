@@ -3,6 +3,8 @@
 #include <string.h>
 #include "songfile.h"
 #include "ff.h"
+#include "cartram.h"
+#include "stats.h"
 
 static FIL file;
 static unsigned opened, kind, error;
@@ -31,6 +33,12 @@ const struct GacInfo *sf_gac(void) { return &gac; }
 const struct MP3Header *sf_mp3_first(void) { return have_first ? &first : 0; }
 
 /* (gbamp3 storage.c refill) at least `needed` bytes from pos on: 1, 0 at the end, < 0 an error */
+/* 5.5 read-ahead (gbamp3 28.0, cartram.h): file bytes [ra_lo, ra_hi) are in
+ * the cart RAM; refill() takes what it holds, sf_readahead() adds 4 KB at a
+ * time once less than 256 KB is left, until CRAM_SIZE is. */
+#define RA_LOW (256u << 10)
+static unsigned ra_lo, ra_hi, ra_filling;
+static void ra_at(unsigned a) { ra_lo = ra_hi = a; ra_filling = 0; }
 static int refill(unsigned needed) {
   if (error) return -(int)error;
   if (valid - pos >= needed) return 1;
@@ -41,11 +49,20 @@ static int refill(unsigned needed) {
   valid = left;
   unsigned n = SF_BUFFER - 8 - left;
   if (n > end - base - left) n = end - base - left;
+  unsigned a = base + valid;
+  if (n && cram_ok && a >= ra_lo && a < ra_hi) {
+    unsigned k = ra_hi - a < n ? ra_hi - a : n;
+    cram_get(buffer + valid, a, k);
+    valid += k; a += k; n -= k; ra_lo = a;
+    STATS->cram_hits++;
+  }
   if (n) {
     UINT got = 0;
-    FRESULT r = f_read(&file, buffer + left, n, &got);
+    if (f_tell(&file) != a && (f_lseek(&file, a) != FR_OK || f_tell(&file) != a)) { error = 1; return -1; }
+    FRESULT r = f_read(&file, buffer + valid, n, &got);
     if (r != FR_OK || got != n) { error = 1; return -1; }
     valid += got;
+    ra_at(a + n);
   }
   memset(buffer + valid, 0, 8);
   return valid >= needed ? 1 : 0;
@@ -56,12 +73,32 @@ static int at(unsigned offset) {
   if (f_lseek(&file, offset) != FR_OK || f_tell(&file) != offset) { error = 1; return -1; }
   base = offset;
   pos = valid = 0;
+  ra_at(offset);
   return 0;
+}
+
+void sf_readahead(void *scratch, unsigned bytes) {
+  if (!cram_ok || !opened || error || ra_hi >= end) return;
+  unsigned fill = ra_hi - ra_lo;
+  if (!ra_filling) { if (fill > RA_LOW) return; ra_filling = 1; }
+  unsigned i = ra_hi & (CRAM_SIZE - 1), k = 4096u - (ra_hi & 511u);
+  if (k > bytes) k = bytes;
+  if (k > CRAM_SIZE - fill) k = CRAM_SIZE - fill;
+  if (k > end - ra_hi) k = end - ra_hi;
+  if (k > CRAM_SIZE - i) k = CRAM_SIZE - i;
+  UINT got = 0;
+  if (f_tell(&file) != ra_hi && f_lseek(&file, ra_hi) != FR_OK) { ra_filling = 0; return; }
+  if (f_read(&file, scratch, k, &got) != FR_OK || got != k) { error = 1; return; }
+  cram_put(ra_hi, scratch, k);
+  STATS->cram_fills++;
+  ra_hi += k;
+  if (ra_hi - ra_lo >= CRAM_SIZE || ra_hi >= end) ra_filling = 0;
 }
 
 void *sf_spare_fil(void) { sf_close(); return &file; }
 
 void sf_close(void) {
+  ra_at(0);
   if (opened) f_close(&file);
   opened = 0;
 }
@@ -91,6 +128,7 @@ int sf_open(const char *path, unsigned k, uint8_t *buf) {
   opened = 1;
   end = (unsigned)(f_size(&file) > 0x7fffffffu ? 0x7fffffffu : f_size(&file));
   base = pos = valid = 0;
+  ra_at(0);
   if (end < 4) return -3;
   if (kind == SONG_GAC) {
     int r = refill(64);

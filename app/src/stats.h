@@ -77,9 +77,10 @@ struct gbv_stats {
   uint32_t song_total_ms, song_frames, song_cycles, song_cycles_max;  /* 1168: length (ms, 0: unknown yet); frames / blocks decoded; decoding cycles (sum; one frame's most) */
   uint32_t song_errors, song_arena, song_seek_ms, song_mp3_mode;      /* 1184: decoder errors (frames skipped); Helix memory used; the last seek's target; Helix output mode */
   uint32_t out_stereo, snd_stereo, picture_pos, picture_shift;        /* 1200: 5.1: sound played in stereo (A left, B right); video packets with stereo sound decoded; 5.4: PICTURE_*; texture lines the picture is moved */
+  uint32_t cram_ok, cram_hits, cram_fills, night;                     /* 1216: 5.5 read-ahead: cart RAM usable; reads served from it; card reads into it; night mode */
 };
 _Static_assert(__builtin_offsetof(struct gbv_stats, seek) == 256, "stats layout");
-_Static_assert(sizeof(struct gbv_stats) == 1216, "stats layout");
+_Static_assert(sizeof(struct gbv_stats) == 1232, "stats layout");
 
 #define STATS ((volatile struct gbv_stats *)GBV_STATS_ADDR)
 #endif

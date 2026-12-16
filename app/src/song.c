@@ -473,7 +473,11 @@ static int handle_keys(void) {
   volatile struct gbv_stats *s = STATS;
   unsigned p = turn_dpad(input_frame()), k = turn_dpad(input_held);
   if (locked) {
-    if (input_held_for(KEY_START) >= 60) unlock();
+    /* 5.5: START held 1 s unlocks in day mode, SELECT held in night mode (the screen drawn again when it changed) */
+    unsigned was = ui_night;
+    if (input_held_for(KEY_START) >= 60) { ui_set_night(0); unlock(); }
+    else if (input_held_for(KEY_SELECT) >= 60) { ui_set_night(1); unlock(); }
+    if (!locked && was != ui_night) { draw_screen(); subs_redraw(now_ms()); if (paused) show_pause(); }
     return ACT_NONE;
   }
   if ((k & (KEY_L | KEY_R)) == (KEY_L | KEY_R) && (p & (KEY_L | KEY_R))) { lock(); return ACT_NONE; }
@@ -637,6 +641,8 @@ int song_play(const char *path, const char *title, struct video_rec *rec, uint32
       }
     }
     if (subs_work(CYCLES_PER_REFRESH / 2)) continue;
+    /* 5.5: sound filled (or paused): the cart RAM read-ahead, 2 KB into pcm (free between decode steps) */
+    if (!ended && !seek_dir && !locked && (paused || audio_queued() >= FILL_TARGET - 1024u)) sf_readahead(pcm, 2048);
     halt();
   }
 out:

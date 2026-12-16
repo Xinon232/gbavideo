@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "alloc_hint.h"
+#include "cartram.h"
 #include "audio.h"
 #include "browse.h"
 #include "cart_io.h"
@@ -38,7 +39,7 @@
 #include "ui.h"
 
 #define ROOT "/gbavideo"
-#define VERSION "5.4"
+#define VERSION "5.5"
 
 static FATFS fs;
 static char cur_dir[512] = ROOT;
@@ -236,7 +237,7 @@ static const char *const about_lines[7][9] = {
   {"gbavideo " VERSION, "(c) 2026 halimj", "GPL-3.0-or-later", "No warranty.", "Source:", "github.com/Xinon232/gbavideo",
    "halimj.itch.io", "halimj.itch.io", ""},
   {"#File list", "A: Open   B: Back", "Select: Settings", "#Playing", "A: Pause   Start: Bookmark",
-   "Left / Right: Seek (hold)", "Up / Down: Volume Boost", "Select: Menu   L+R: Lock", "Hold Start 1 s: Unlock"},
+   "Left / Right: Seek (hold)", "Up / Down: Volume Boost", "Select: Menu   L+R: Lock", "Hold Start/Select: day/night"},
   {"gbavideo is free software under", "the GNU GPL 3.0 or later", "(GPL-3.0-or-later).", "It comes with no warranty.",
    "#Source code", "github.com/Xinon232/gbavideo", "Parts made by others and their", "licenses are on the next pages.", "Helix: see Songs and NOTICES."},
   {"#Video codec and format", "Ausar's GBA Video Player", "License: GPL-3.0", "used with Ausar's permission",
@@ -482,6 +483,12 @@ int playback_menu(const char *t, struct video_rec *rec) {
   }
 }
 
+/* 5.5: night mode switched at a wake-up or an unlock: saved */
+void ui_night_changed(unsigned on) {
+  save.set.night = (uint8_t)on;
+  if (save_write()) STATS->saves_failed++; else STATS->saves_ok++;
+}
+
 int main(void) {
   volatile struct gbv_stats *s = STATS;
   for (unsigned i = 0; i < 0x1000 / 4; i++) ((volatile uint32_t *)GBV_STATS_ADDR)[i] = 0;
@@ -504,6 +511,8 @@ int main(void) {
   FRESULT r = f_mount(&fs, "", 1);
   s->cart = cart_kind;
   if (r != FR_OK) fail("No SD card or no FAT on it", r);
+  cram_check();                                    /* 5.5: cart RAM read-ahead (cartram.h) */
+  STATS->cram_ok = cram_ok;
 #ifdef GBV_SPEEDTEST
   speedtest_run(cart_name(cart_kind));             /* (never returns) */
 #endif
@@ -517,6 +526,8 @@ int main(void) {
     if (f_stat(ROOT, &fi) == FR_OK && f_stat(SAVE_DIR, &fi) == FR_NO_FILE) f_mkdir(SAVE_DIR);
   }
   save_load(ring);
+  ui_night = save.set.night;                       /* 5.5: night mode comes back */
+  STATS->night = ui_night;
   play_settings();
   struct list l = {.exits = KEY_A | KEY_B | KEY_SELECT, .lock = 1, .screen = SCR_LIST, .row = list_row,
                    .empty = "Nothing here.\nPut .gbvideo, .mp3 or\n.gac files into the\nfolder gbavideo\non the SD card."};

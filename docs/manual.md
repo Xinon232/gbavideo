@@ -1,4 +1,4 @@
-# gbavideo 5.4
+# gbavideo 5.5
 
 ## Instruction manual
 
@@ -543,14 +543,19 @@ The encoder uses every CPU core. On a 4-core PC a film converts at about
 | EZ-Flash Omega and Omega Definitive Edition | Start the ROM from the SD card, not from NOR. |
 | EverDrive GBA (X5, Mini) | |
 
-The cart is found by itself at start. Holding L+R while gbavideo starts uses
-the SuperCard driver without checking for the other carts. gbavideo has been
-tested on emulator models of these carts; reports from real hardware are
-welcome.
+The cart is found by itself at start (the Omega DE B, blue board, too).
+
+While a video or song plays, gbavideo keeps up to 4 MB of it in the cart's
+spare RAM and reads the SD card in short bursts with long quiet gaps, so
+the card's read noise comes less often. A cart whose RAM cannot be used
+that way reads as before.
+
+gbavideo has been tested on emulator models of these carts; reports from
+real hardware are welcome.
 
 ## About / licence
 
-gbavideo 5.0
+gbavideo 5.5
 
 © 2026 halimj · halimj.itch.io · halimj.itch.io
 
