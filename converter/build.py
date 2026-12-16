@@ -370,7 +370,7 @@ def smoke(pkg, work):
         print(f'  window on macOS (cocoa): exit {r.returncode}, same file {ok}', flush=True)
         if not ok:
             raise RuntimeError(f'window on macOS failed: {r.stdout[-1500:]} {r.stderr[-1500:]}')
-    # 5.0: music through the window: a .gac song at 32768 Hz stereo
+    # 5.0: music through the window (6.0: the Audio page, 44151 Hz stereo by default)
     song = work / 'smoke song.m4a'
     step('test song', [ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-f', 'lavfi', '-i', 'sine=f=660:d=4',
                        '-filter_complex', 'amerge', '-c:a', 'aac', song])
@@ -381,9 +381,9 @@ def smoke(pkg, work):
     res = json.loads(rp2.read_text()) if rp2.exists() else {}
     head = out4.read_bytes()[:24] if out4.exists() else b''
     ok = r.returncode == 0 and res.get('ok') and res.get('kind') == 'song' and head[:8] == b'GBCACHE\0' and \
-        int.from_bytes(head[16:20], 'little') == 32768 and int.from_bytes(head[20:24], 'little') == 2
+        int.from_bytes(head[16:20], 'little') == 44151 and int.from_bytes(head[20:24], 'little') == 2
     rep['steps'].append(dict(name='window song (headless)', exit=r.returncode, result=res))
-    print(f'  window song (headless): exit {r.returncode}, {res.get("status")}, 32768 Hz stereo {ok}', flush=True)
+    print(f'  window song (headless): exit {r.returncode}, {res.get("status")}, 44151 Hz stereo {ok}', flush=True)
     if not ok:
         raise RuntimeError(f'window song failed: {r.stdout[-1500:]} {r.stderr[-1500:]} {res}')
     step('info', [cli, '--info', out1, out2])
